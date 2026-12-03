@@ -7,9 +7,8 @@
   const CATEGORY_LABELS = {
     reunion: 'Reunión',
     viaje: 'Viaje',
-    clase: 'Clase',
-    cita_medica: 'Cita médica',
-    sala_plena: 'Sala plena'
+    sala_plena: 'Sala plena',
+    gestion_financiera: 'Gestión financiera'
   };
 
   const STATUS_LABELS = {

@@ -93,3 +93,31 @@ values (
   'Sistema',
   'Sistema'
 );
+
+-- 6. Predeterminar Sala plena todos los martes y jueves de 2027 a las 10:00 a.m.
+insert into public.agenda_events (
+  room_id, title, description, date, start_time, end_time,
+  category, priority, status, modality, assignees, created_by, updated_by
+)
+select
+  'general',
+  'Sala plena',
+  'Sesión ordinaria de Sala Plena',
+  to_char(d, 'YYYY-MM-DD'),
+  '10:00',
+  '12:00',
+  'sala_plena',
+  'alta',
+  'pendiente',
+  'presencial',
+  '["Presidencia"]'::jsonb,
+  'Sistema',
+  'Sistema'
+from generate_series('2027-01-01'::date, '2027-12-31'::date, '1 day'::interval) as d
+where extract(dow from d) in (2, 4)
+  and not exists (
+    select 1 from public.agenda_events e
+    where e.room_id = 'general'
+      and e.date = to_char(d, 'YYYY-MM-DD')
+      and e.category = 'sala_plena'
+  );

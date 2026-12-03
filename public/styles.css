@@ -24,9 +24,8 @@
 
   --cat-reunion: #003E7E;
   --cat-viaje: #0EA5E9;
-  --cat-clase: #7C3AED;
-  --cat-cita_medica: #10B981;
   --cat-sala_plena: #D97706;
+  --cat-gestion_financiera: #10B981;
 }
 
 [data-theme="dark"] {
@@ -817,9 +816,8 @@ button {
 
 .month-pill[data-category="reunion"] { border-left-color: var(--cat-reunion); background: rgba(0, 62, 126, 0.09); }
 .month-pill[data-category="viaje"] { border-left-color: var(--cat-viaje); background: rgba(14, 165, 233, 0.12); }
-.month-pill[data-category="clase"] { border-left-color: var(--cat-clase); background: rgba(124, 58, 237, 0.11); }
-.month-pill[data-category="cita_medica"] { border-left-color: var(--cat-cita_medica); background: rgba(16, 185, 129, 0.12); }
 .month-pill[data-category="sala_plena"] { border-left-color: var(--cat-sala_plena); background: rgba(217, 119, 6, 0.13); }
+.month-pill[data-category="gestion_financiera"] { border-left-color: var(--cat-gestion_financiera); background: rgba(16, 185, 129, 0.12); }
 
 /* Convención de colores por categoría */
 .category-legend {
@@ -876,15 +874,13 @@ button {
 
 .cat-dot-reunion { background: var(--cat-reunion); }
 .cat-dot-viaje { background: var(--cat-viaje); }
-.cat-dot-clase { background: var(--cat-clase); }
-.cat-dot-cita_medica { background: var(--cat-cita_medica); }
 .cat-dot-sala_plena { background: var(--cat-sala_plena); }
+.cat-dot-gestion_financiera { background: var(--cat-gestion_financiera); }
 
 .event-card[data-category="reunion"] { border-left: 5px solid var(--cat-reunion); }
 .event-card[data-category="viaje"] { border-left: 5px solid var(--cat-viaje); }
-.event-card[data-category="clase"] { border-left: 5px solid var(--cat-clase); }
-.event-card[data-category="cita_medica"] { border-left: 5px solid var(--cat-cita_medica); }
 .event-card[data-category="sala_plena"] { border-left: 5px solid var(--cat-sala_plena); }
+.event-card[data-category="gestion_financiera"] { border-left: 5px solid var(--cat-gestion_financiera); }
 
 .cat-badge {
   display: inline-flex;
