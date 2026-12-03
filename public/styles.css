@@ -25,7 +25,7 @@
   --cat-reunion: #003E7E;
   --cat-viaje: #0EA5E9;
   --cat-sala_plena: #D97706;
-  --cat-gestion_financiera: #10B981;
+  --cat-gestion_financiera: #DC2626;
 }
 
 [data-theme="dark"] {
@@ -817,7 +817,7 @@ button {
 .month-pill[data-category="reunion"] { border-left-color: var(--cat-reunion); background: rgba(0, 62, 126, 0.09); }
 .month-pill[data-category="viaje"] { border-left-color: var(--cat-viaje); background: rgba(14, 165, 233, 0.12); }
 .month-pill[data-category="sala_plena"] { border-left-color: var(--cat-sala_plena); background: rgba(217, 119, 6, 0.13); }
-.month-pill[data-category="gestion_financiera"] { border-left-color: var(--cat-gestion_financiera); background: rgba(16, 185, 129, 0.12); }
+.month-pill[data-category="gestion_financiera"] { border-left-color: var(--cat-gestion_financiera); background: rgba(220, 38, 38, 0.14); }
 
 /* Convención de colores por categoría */
 .category-legend {
@@ -1590,10 +1590,17 @@ button {
   font-weight: 700;
 }
 
-/* Festivos de Colombia (bloqueados) */
+/* Festivos de Colombia (gris y bloqueados) */
 .day-column.is-holiday,
 .month-cell.is-holiday {
-  background: rgba(239, 68, 68, 0.06);
+  background: #ECEEF2;
+  color: #6B7280;
+}
+
+[data-theme="dark"] .day-column.is-holiday,
+[data-theme="dark"] .month-cell.is-holiday {
+  background: #1F242E;
+  color: #9CA3AF;
 }
 
 .month-cell.is-holiday {
@@ -1601,7 +1608,12 @@ button {
 }
 
 .day-column.is-holiday {
-  border-color: rgba(239, 68, 68, 0.35);
+  border-color: #D1D5DB;
+}
+
+.day-column.is-holiday .day-number,
+.month-cell.is-holiday .month-day-num {
+  color: #6B7280;
 }
 
 .holiday-badge {
@@ -1610,9 +1622,9 @@ button {
   gap: 4px;
   padding: 2px 6px;
   border-radius: 4px;
-  background: #FEE2E2;
-  border: 1px solid #FCA5A5;
-  color: #991B1B;
+  background: #E5E7EB;
+  border: 1px solid #D1D5DB;
+  color: #4B5563;
   font-size: 10px;
   font-weight: 700;
   line-height: 1.25;
@@ -1623,9 +1635,9 @@ button {
 }
 
 [data-theme="dark"] .holiday-badge {
-  background: rgba(239, 68, 68, 0.2);
-  border-color: rgba(248, 113, 113, 0.4);
-  color: #FCA5A5;
+  background: #2D3340;
+  border-color: #4B5563;
+  color: #D1D5DB;
 }
 
 .date-holiday-warning {

@@ -296,6 +296,28 @@
     return getColombiaHolidays(year).get(dateStr) || null;
   }
 
+  function timeToMinutes(hhmm) {
+    if (!hhmm || !hhmm.includes(':')) return 0;
+    const [h, m] = hhmm.split(':').map((n) => parseInt(n, 10));
+    return (isNaN(h) ? 0 : h) * 60 + (isNaN(m) ? 0 : m);
+  }
+
+  function findTimeConflict(dateStr, startTime, endTime, excludeId = null) {
+    if (!dateStr || !startTime) return null;
+    const s1 = timeToMinutes(startTime);
+    const e1Raw = endTime ? timeToMinutes(endTime) : s1 + 30;
+    const e1 = Math.max(e1Raw, s1 + 1);
+
+    return state.events.find((ev) => {
+      if (excludeId && ev.id === excludeId) return false;
+      if (ev.date !== dateStr) return false;
+      const s2 = timeToMinutes(ev.startTime || '00:00');
+      const e2Raw = ev.endTime ? timeToMinutes(ev.endTime) : s2 + 30;
+      const e2 = Math.max(e2Raw, s2 + 1);
+      return s1 < e2 && s2 < e1;
+    }) || null;
+  }
+
   // --- Alarma de Gestión Financiera (1 mes de antelación) ---
   function getFinancialAlarmInfo(ev) {
     if (!ev || ev.category !== 'gestion_financiera' || ev.status === 'completado' || !ev.date) {
@@ -936,6 +958,11 @@
         const eventId = e.dataTransfer.getData('text/plain');
         const ev = state.events.find((item) => item.id === eventId);
         if (ev && ev.date !== dateStr) {
+          const conflict = findTimeConflict(dateStr, ev.startTime, ev.endTime, ev.id);
+          if (conflict) {
+            showToast(`Conflicto de horario con "${conflict.title}" (${formatTimeRange12h(conflict.startTime, conflict.endTime)})`);
+            return;
+          }
           wsSend({ type: 'update_event', event: { id: ev.id, date: dateStr } });
         }
       });
@@ -947,7 +974,7 @@
         <div>
           <div class="day-name">${dayName}</div>
           <div class="day-number">${dayDate.getDate()}</div>
-          ${holidayName ? `<div class="holiday-badge" title="${escapeHtml(holidayName)}">🚫 ${escapeHtml(holidayName)}</div>` : ''}
+          ${holidayName ? `<div class="holiday-badge" title="${escapeHtml(holidayName)}">Festivo: ${escapeHtml(holidayName)}</div>` : ''}
         </div>
         ${holidayName ? '' : '<button class="day-add-btn" title="Agregar evento este día">+</button>'}
       `;
@@ -972,11 +999,16 @@
     const card = document.createElement('div');
     const isCompleted = ev.status === 'completado';
     const isPulsing = state.pulsingEventIds.has(ev.id);
+    const isHolidayEvent = Boolean(getHolidayName(ev.date));
     card.className = `event-card${isCompleted ? ' is-completed' : ''}${isPulsing ? ' remote-pulse' : ''}`;
     card.dataset.category = ev.category || 'reunion';
-    card.draggable = true;
+    card.draggable = !isHolidayEvent;
 
     card.addEventListener('dragstart', (e) => {
+      if (isHolidayEvent) {
+        e.preventDefault();
+        return;
+      }
       card.classList.add('dragging');
       e.dataTransfer.setData('text/plain', ev.id);
     });
@@ -1021,6 +1053,10 @@
 
     card.querySelector('.status-toggle').addEventListener('click', (e) => {
       e.stopPropagation();
+      if (isHolidayEvent) {
+        showToast('Día festivo: bloqueado para editar');
+        return;
+      }
       const nextStatus = ev.status === 'pendiente'
         ? 'en_progreso'
         : ev.status === 'en_progreso'
@@ -1080,7 +1116,7 @@
         const hBadge = document.createElement('div');
         hBadge.className = 'holiday-badge';
         hBadge.title = `Festivo: ${holidayName} (bloqueado)`;
-        hBadge.textContent = `🚫 ${holidayName}`;
+        hBadge.textContent = holidayName;
         cell.appendChild(hBadge);
       }
 
@@ -1193,6 +1229,7 @@
     updateDateHolidayWarning(dateStr);
     els.eventStartTime.value = '09:00';
     els.eventEndTime.value = '10:00';
+    refreshModalDateTimeWarning();
     els.eventCategory.value = 'reunion';
     els.eventPriority.value = 'media';
     els.eventStatus.value = 'pendiente';
@@ -1211,6 +1248,12 @@
   function openEditEventModal(eventId) {
     const ev = state.events.find((item) => item.id === eventId);
     if (!ev) return;
+
+    const holidayName = getHolidayName(ev.date);
+    if (holidayName) {
+      showToast(`Festivo en Colombia (${holidayName}): día bloqueado para editar`);
+      return;
+    }
 
     els.eventModalTitle.textContent = 'Editar evento';
     els.eventMetaInfo.textContent = `Última edición por ${ev.updatedBy || 'Sistema'} (${formatRelativeTime(ev.updatedAt)})`;
@@ -1326,15 +1369,37 @@
     }
   });
 
-  els.eventDate.addEventListener('input', (e) => {
-    updateDateHolidayWarning(e.target.value);
-  });
+  function refreshModalDateTimeWarning() {
+    const dateVal = els.eventDate.value;
+    const holidayName = updateDateHolidayWarning(dateVal);
+    if (holidayName) return true;
+
+    const startVal = els.eventStartTime.value;
+    const endVal = els.eventEndTime.value;
+    if (startVal && endVal && timeToMinutes(endVal) <= timeToMinutes(startVal)) {
+      els.dateHolidayWarning.textContent = '⚠️ La hora de fin debe ser posterior a la hora de inicio.';
+      els.dateHolidayWarning.style.display = 'block';
+      return true;
+    }
+
+    const conflict = findTimeConflict(dateVal, startVal, endVal, els.eventId.value || null);
+    if (conflict) {
+      els.dateHolidayWarning.textContent = `⚠️ Ya existe otro evento en ese horario: "${conflict.title}" (${formatTimeRange12h(conflict.startTime, conflict.endTime)}).`;
+      els.dateHolidayWarning.style.display = 'block';
+      return true;
+    }
+
+    return false;
+  }
+
+  els.eventDate.addEventListener('input', refreshModalDateTimeWarning);
+  els.eventStartTime.addEventListener('input', refreshModalDateTimeWarning);
+  els.eventEndTime.addEventListener('input', refreshModalDateTimeWarning);
 
   els.eventForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    const holidayName = updateDateHolidayWarning(els.eventDate.value);
-    if (holidayName) {
-      showToast(`No puedes agendar en festivo (${holidayName}). Elige otra fecha.`);
+    if (refreshModalDateTimeWarning()) {
+      showToast(els.dateHolidayWarning.textContent || 'Revisa la fecha u horario.');
       return;
     }
     const id = els.eventId.value;
