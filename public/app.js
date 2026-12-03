@@ -100,6 +100,8 @@
     filterStatus: document.getElementById('filterStatus'),
     viewBtns: document.querySelectorAll('.view-btn'),
     agendaContainer: document.getElementById('agendaContainer'),
+    financialAlarmBanner: document.getElementById('financialAlarmBanner'),
+    dateHolidayWarning: document.getElementById('dateHolidayWarning'),
 
     // Event modal
     eventModal: document.getElementById('eventModal'),
@@ -213,6 +215,140 @@
     const e = formatTime12h(end);
     if (s && e) return `${s} - ${e}`;
     return s || e || '';
+  }
+
+  // --- Festivos de Colombia (Ley 51 de 1983 - Ley Emiliani + Semana Santa) ---
+  const holidayCache = new Map();
+
+  function getEasterSunday(year) {
+    const a = year % 19;
+    const b = Math.floor(year / 100);
+    const c = year % 100;
+    const d = Math.floor(b / 4);
+    const e = b % 4;
+    const f = Math.floor((b + 8) / 25);
+    const g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4);
+    const k = c % 4;
+    const l = (32 + 2 * e + 2 * i - h - k) % 7;
+    const m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const month = Math.floor((h + l - 7 * m + 114) / 31);
+    const day = ((h + l - 7 * m + 114) % 31) + 1;
+    return new Date(year, month - 1, day);
+  }
+
+  function addDays(date, days) {
+    const d = new Date(date);
+    d.setDate(d.getDate() + days);
+    return d;
+  }
+
+  function nextMonday(date) {
+    const d = new Date(date);
+    const day = d.getDay(); // 0=Dom, 1=Lun...
+    if (day === 1) return d;
+    const offset = day === 0 ? 1 : (8 - day);
+    d.setDate(d.getDate() + offset);
+    return d;
+  }
+
+  function getColombiaHolidays(year) {
+    if (holidayCache.has(year)) return holidayCache.get(year);
+    const map = new Map();
+
+    const addFixed = (m, d, name) => map.set(toDateStr(new Date(year, m - 1, d)), name);
+    const addEmiliani = (m, d, name) => map.set(toDateStr(nextMonday(new Date(year, m - 1, d))), name);
+
+    // Fijos
+    addFixed(1, 1, 'Año Nuevo');
+    addFixed(5, 1, 'Día del Trabajo');
+    addFixed(7, 20, 'Día de la Independencia');
+    addFixed(8, 7, 'Batalla de Boyacá');
+    addFixed(12, 8, 'Inmaculada Concepción');
+    addFixed(12, 25, 'Navidad');
+
+    // Ley Emiliani (trasladados al lunes)
+    addEmiliani(1, 6, 'Día de los Reyes Magos');
+    addEmiliani(3, 19, 'Día de San José');
+    addEmiliani(6, 29, 'San Pedro y San Pablo');
+    addEmiliani(8, 15, 'Asunción de la Virgen');
+    addEmiliani(10, 12, 'Día de la Raza');
+    addEmiliani(11, 1, 'Todos los Santos');
+    addEmiliani(11, 11, 'Independencia de Cartagena');
+
+    // Basados en Pascua
+    const easter = getEasterSunday(year);
+    map.set(toDateStr(addDays(easter, -3)), 'Jueves Santo');
+    map.set(toDateStr(addDays(easter, -2)), 'Viernes Santo');
+    map.set(toDateStr(addDays(easter, 43)), 'Ascensión del Señor');
+    map.set(toDateStr(addDays(easter, 64)), 'Corpus Christi');
+    map.set(toDateStr(addDays(easter, 71)), 'Sagrado Corazón de Jesús');
+
+    holidayCache.set(year, map);
+    return map;
+  }
+
+  function getHolidayName(dateStr) {
+    if (!dateStr) return null;
+    const year = parseInt(dateStr.slice(0, 4), 10);
+    if (!year) return null;
+    return getColombiaHolidays(year).get(dateStr) || null;
+  }
+
+  // --- Alarma de Gestión Financiera (1 mes de antelación) ---
+  function getFinancialAlarmInfo(ev) {
+    if (!ev || ev.category !== 'gestion_financiera' || ev.status === 'completado' || !ev.date) {
+      return null;
+    }
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const oneMonthAhead = new Date(today);
+    oneMonthAhead.setMonth(oneMonthAhead.getMonth() + 1);
+
+    const due = parseDateStr(ev.date);
+    due.setHours(0, 0, 0, 0);
+
+    if (due > oneMonthAhead) return null;
+
+    const diffDays = Math.round((due.getTime() - today.getTime()) / 86400000);
+    if (diffDays < 0) {
+      return { overdue: true, diffDays, label: `Vencido hace ${Math.abs(diffDays)} día(s)` };
+    }
+    if (diffDays === 0) {
+      return { overdue: false, diffDays, label: 'Vence HOY' };
+    }
+    return { overdue: false, diffDays, label: `Vence en ${diffDays} día(s)` };
+  }
+
+  function renderFinancialAlarms() {
+    const alarms = state.events
+      .map((ev) => ({ ev, alarm: getFinancialAlarmInfo(ev) }))
+      .filter((item) => item.alarm !== null)
+      .sort((a, b) => a.ev.date.localeCompare(b.ev.date));
+
+    if (alarms.length === 0) {
+      els.financialAlarmBanner.style.display = 'none';
+      els.financialAlarmBanner.innerHTML = '';
+      return;
+    }
+
+    els.financialAlarmBanner.style.display = 'flex';
+    els.financialAlarmBanner.innerHTML = `
+      <span class="alarm-banner-title">🔔 Alarma de Gestión Financiera (1 mes de antelación):</span>
+      <div class="alarm-items"></div>
+    `;
+
+    const container = els.financialAlarmBanner.querySelector('.alarm-items');
+    alarms.forEach(({ ev, alarm }) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `alarm-pill${alarm.overdue ? ' is-overdue' : ''}`;
+      btn.textContent = `${ev.title} (${ev.date} · ${alarm.label})`;
+      btn.addEventListener('click', () => openEditEventModal(ev.id));
+      container.appendChild(btn);
+    });
   }
 
   function showToast(message) {
@@ -748,6 +884,7 @@
   }
 
   function renderAgenda() {
+    renderFinancialAlarms();
     const filtered = getFilteredEvents();
     if (state.view === 'week') {
       renderWeekView(filtered);
@@ -774,13 +911,17 @@
       const dayDate = new Date(monday);
       dayDate.setDate(monday.getDate() + i);
       const dateStr = toDateStr(dayDate);
+      const holidayName = getHolidayName(dateStr);
 
       const col = document.createElement('div');
-      col.className = 'day-column' + (dateStr === todayStr ? ' is-today' : '');
+      col.className = 'day-column'
+        + (dateStr === todayStr ? ' is-today' : '')
+        + (holidayName ? ' is-holiday' : '');
       col.dataset.date = dateStr;
 
       // Drag and drop target
       col.addEventListener('dragover', (e) => {
+        if (holidayName) return;
         e.preventDefault();
         col.classList.add('drag-over');
       });
@@ -788,6 +929,10 @@
       col.addEventListener('drop', (e) => {
         e.preventDefault();
         col.classList.remove('drag-over');
+        if (holidayName) {
+          showToast(`Día festivo (${holidayName}): bloqueado para agendar`);
+          return;
+        }
         const eventId = e.dataTransfer.getData('text/plain');
         const ev = state.events.find((item) => item.id === eventId);
         if (ev && ev.date !== dateStr) {
@@ -802,10 +947,12 @@
         <div>
           <div class="day-name">${dayName}</div>
           <div class="day-number">${dayDate.getDate()}</div>
+          ${holidayName ? `<div class="holiday-badge" title="${escapeHtml(holidayName)}">🚫 ${escapeHtml(holidayName)}</div>` : ''}
         </div>
-        <button class="day-add-btn" title="Agregar evento este día">+</button>
+        ${holidayName ? '' : '<button class="day-add-btn" title="Agregar evento este día">+</button>'}
       `;
-      header.querySelector('.day-add-btn').addEventListener('click', () => openNewEventModal(dateStr));
+      const addBtn = header.querySelector('.day-add-btn');
+      if (addBtn) addBtn.addEventListener('click', () => openNewEventModal(dateStr));
       col.appendChild(header);
 
       const list = document.createElement('div');
@@ -865,6 +1012,10 @@
       ${(ev.assignees && ev.assignees.length)
         ? `<div class="assignees-chips">${ev.assignees.map((a) => `<span class="assignee-chip">${escapeHtml(a)}</span>`).join('')}</div>`
         : ''}
+      ${(() => {
+        const alarm = getFinancialAlarmInfo(ev);
+        return alarm ? `<div class="card-alarm-badge">🔔 ${escapeHtml(alarm.label)}</div>` : '';
+      })()}
       ${editors.map((ed) => `<div class="editing-indicator" style="background:${escapeHtml(ed.userColor)}">✎ ${escapeHtml(ed.userName)} editando...</div>`).join('')}
     `;
 
@@ -904,18 +1055,34 @@
       const cellDate = new Date(startGrid);
       cellDate.setDate(startGrid.getDate() + i);
       const dateStr = toDateStr(cellDate);
+      const holidayName = getHolidayName(dateStr);
 
       const cell = document.createElement('div');
       cell.className = 'month-cell'
         + (cellDate.getMonth() !== month ? ' other-month' : '')
-        + (dateStr === todayStr ? ' is-today' : '');
+        + (dateStr === todayStr ? ' is-today' : '')
+        + (holidayName ? ' is-holiday' : '');
 
-      cell.addEventListener('click', () => openNewEventModal(dateStr));
+      cell.addEventListener('click', () => {
+        if (holidayName) {
+          showToast(`Festivo en Colombia (${holidayName}): día bloqueado para agendar`);
+          return;
+        }
+        openNewEventModal(dateStr);
+      });
 
       const num = document.createElement('div');
       num.className = 'month-day-num';
       num.textContent = cellDate.getDate();
       cell.appendChild(num);
+
+      if (holidayName) {
+        const hBadge = document.createElement('div');
+        hBadge.className = 'holiday-badge';
+        hBadge.title = `Festivo: ${holidayName} (bloqueado)`;
+        hBadge.textContent = `🚫 ${holidayName}`;
+        cell.appendChild(hBadge);
+      }
 
       const dayEvents = events.filter((ev) => ev.date === dateStr);
       dayEvents.slice(0, 3).forEach((ev) => {
@@ -1001,12 +1168,29 @@
   }
 
   // --- Event Modal ---
+  function updateDateHolidayWarning(dateStr) {
+    const holidayName = getHolidayName(dateStr);
+    if (holidayName) {
+      els.dateHolidayWarning.textContent = `🚫 ${dateStr} es festivo en Colombia (${holidayName}) y está bloqueado para agendar.`;
+      els.dateHolidayWarning.style.display = 'block';
+    } else {
+      els.dateHolidayWarning.style.display = 'none';
+      els.dateHolidayWarning.textContent = '';
+    }
+    return holidayName;
+  }
+
   function openNewEventModal(dateStr = toDateStr(new Date())) {
+    const holidayName = getHolidayName(dateStr);
+    if (holidayName) {
+      showToast(`Festivo en Colombia (${holidayName}): día bloqueado para agendar`);
+    }
     els.eventModalTitle.textContent = 'Nuevo evento';
     els.eventMetaInfo.textContent = 'Se sincronizará al instante con todos los colaboradores';
     els.eventId.value = '';
     els.eventTitle.value = '';
     els.eventDate.value = dateStr;
+    updateDateHolidayWarning(dateStr);
     els.eventStartTime.value = '09:00';
     els.eventEndTime.value = '10:00';
     els.eventCategory.value = 'reunion';
@@ -1033,6 +1217,7 @@
     els.eventId.value = ev.id;
     els.eventTitle.value = ev.title || '';
     els.eventDate.value = ev.date || toDateStr(new Date());
+    updateDateHolidayWarning(els.eventDate.value);
     els.eventStartTime.value = ev.startTime || '09:00';
     els.eventEndTime.value = ev.endTime || '10:00';
     els.eventCategory.value = ev.category || 'reunion';
@@ -1141,8 +1326,17 @@
     }
   });
 
+  els.eventDate.addEventListener('input', (e) => {
+    updateDateHolidayWarning(e.target.value);
+  });
+
   els.eventForm.addEventListener('submit', (e) => {
     e.preventDefault();
+    const holidayName = updateDateHolidayWarning(els.eventDate.value);
+    if (holidayName) {
+      showToast(`No puedes agendar en festivo (${holidayName}). Elige otra fecha.`);
+      return;
+    }
     const id = els.eventId.value;
     const assignees = els.eventAssignees.value
       .split(',')
