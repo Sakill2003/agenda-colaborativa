@@ -1159,13 +1159,198 @@ button {
   }
 }
 
-@media (max-width: 640px) {
-  .form-row-3 {
-    grid-template-columns: 1fr;
+@media (max-width: 768px) {
+  .app-shell {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
   }
+
+  .workspace {
+    overflow: visible;
+  }
+
+  .agenda-container {
+    overflow: visible;
+    padding: 12px 12px 28px;
+  }
+
+  .topbar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .topbar-left,
+  .topbar-right {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .topbar-left {
+    flex: 1 1 auto;
+  }
+
+  .topbar-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
   .topbar-center {
     order: 3;
     max-width: 100%;
     flex-basis: 100%;
+  }
+
+  .brand-name {
+    font-size: 15px;
+  }
+
+  .brand-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+  }
+
+  .room-label,
+  .profile-name,
+  .online-count {
+    display: none;
+  }
+
+  .profile-btn {
+    padding: 3px;
+  }
+
+  .presence-wrapper {
+    padding: 3px 6px;
+  }
+
+  .toolbar {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .toolbar-left {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .period-title {
+    font-size: 14.5px;
+    margin-left: auto;
+    text-align: right;
+  }
+
+  .toolbar-right {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .filters {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .filters select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .view-switcher {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    width: 100%;
+  }
+
+  .view-btn {
+    text-align: center;
+    padding: 7px 8px;
+  }
+
+  /* Month view mobile */
+  .month-weekday {
+    padding: 6px 2px;
+    font-size: 10px;
+  }
+
+  .month-cell {
+    min-height: 74px;
+    min-width: 0;
+    overflow: hidden;
+    padding: 4px 3px;
+    gap: 3px;
+  }
+
+  .month-day-num {
+    width: 21px;
+    height: 21px;
+    font-size: 11px;
+  }
+
+  .month-pill {
+    font-size: 9.5px;
+    padding: 1px 4px;
+    border-left-width: 2px;
+  }
+
+  /* Week view mobile */
+  .week-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .day-column {
+    min-height: 110px;
+  }
+
+  /* List view mobile */
+  .list-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  /* Activity drawer mobile */
+  .activity-panel {
+    width: 100%;
+    max-width: 340px;
+    top: 3.5px;
+  }
+
+  /* Modals mobile */
+  .form-row-3 {
+    grid-template-columns: 1fr;
+  }
+
+  .modal-card {
+    max-height: 90dvh;
+  }
+
+  .toast-container {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+  }
+
+  .toast {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 420px) {
+  .btn-icon-text span {
+    display: none;
+  }
+  .status-pill .status-text {
+    display: none;
+  }
+  #newEventBtn {
+    padding: 7px 10px;
+    font-size: 12.5px;
   }
 }
