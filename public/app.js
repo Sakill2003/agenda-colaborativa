@@ -40,7 +40,7 @@
     activity: [],
     users: [],
     editingEventId: null,
-    view: 'week', // 'week' | 'month' | 'list'
+    view: 'month', // 'month' | 'week' | 'list'
     anchorDate: new Date(),
     search: '',
     filterCategory: 'all',
