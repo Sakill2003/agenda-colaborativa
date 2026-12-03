@@ -23,11 +23,10 @@
   --radius-sm: 10px;
 
   --cat-reunion: #003E7E;
-  --cat-desarrollo: #0EA5E9;
-  --cat-diseno: #EC4899;
-  --cat-entrega: #10B981;
-  --cat-urgente: #EC1C24;
-  --cat-otro: #F8AE1B;
+  --cat-viaje: #0EA5E9;
+  --cat-clase: #7C3AED;
+  --cat-cita_medica: #10B981;
+  --cat-sala_plena: #D97706;
 }
 
 [data-theme="dark"] {
@@ -808,19 +807,97 @@ button {
   font-size: 11px;
   padding: 2px 6px;
   border-radius: 4px;
-  background: var(--primary-soft);
+  background: rgba(0, 62, 126, 0.08);
   color: var(--text);
-  border-left: 3px solid var(--cat-reunion);
+  border-left: 3.5px solid var(--cat-reunion);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.month-pill[data-category="desarrollo"] { border-left-color: var(--cat-desarrollo); }
-.month-pill[data-category="diseno"] { border-left-color: var(--cat-diseno); }
-.month-pill[data-category="entrega"] { border-left-color: var(--cat-entrega); }
-.month-pill[data-category="urgente"] { border-left-color: var(--cat-urgente); }
-.month-pill[data-category="otro"] { border-left-color: var(--cat-otro); }
+.month-pill[data-category="reunion"] { border-left-color: var(--cat-reunion); background: rgba(0, 62, 126, 0.09); }
+.month-pill[data-category="viaje"] { border-left-color: var(--cat-viaje); background: rgba(14, 165, 233, 0.12); }
+.month-pill[data-category="clase"] { border-left-color: var(--cat-clase); background: rgba(124, 58, 237, 0.11); }
+.month-pill[data-category="cita_medica"] { border-left-color: var(--cat-cita_medica); background: rgba(16, 185, 129, 0.12); }
+.month-pill[data-category="sala_plena"] { border-left-color: var(--cat-sala_plena); background: rgba(217, 119, 6, 0.13); }
+
+/* Convención de colores por categoría */
+.category-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.legend-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-right: 2px;
+}
+
+.legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.legend-chip:hover {
+  border-color: var(--dark);
+}
+
+.legend-chip.active {
+  background: var(--acc-soft);
+  border-color: var(--acc-soft-ln);
+  color: var(--dark);
+}
+
+.legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.cat-dot-reunion { background: var(--cat-reunion); }
+.cat-dot-viaje { background: var(--cat-viaje); }
+.cat-dot-clase { background: var(--cat-clase); }
+.cat-dot-cita_medica { background: var(--cat-cita_medica); }
+.cat-dot-sala_plena { background: var(--cat-sala_plena); }
+
+.event-card[data-category="reunion"] { border-left: 5px solid var(--cat-reunion); }
+.event-card[data-category="viaje"] { border-left: 5px solid var(--cat-viaje); }
+.event-card[data-category="clase"] { border-left: 5px solid var(--cat-clase); }
+.event-card[data-category="cita_medica"] { border-left: 5px solid var(--cat-cita_medica); }
+.event-card[data-category="sala_plena"] { border-left: 5px solid var(--cat-sala_plena); }
+
+.cat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
 
 /* List View */
 .list-view {
@@ -1301,6 +1378,16 @@ button {
   .toolbar {
     padding: 10px 12px;
     gap: 10px;
+  }
+
+  .category-legend {
+    padding: 7px 12px;
+    gap: 6px;
+  }
+
+  .legend-chip {
+    font-size: 11px;
+    padding: 2px 8px;
   }
 
   .toolbar-left {

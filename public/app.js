@@ -6,11 +6,10 @@
 
   const CATEGORY_LABELS = {
     reunion: 'Reunión',
-    desarrollo: 'Desarrollo',
-    diseno: 'Diseño',
-    entrega: 'Entrega',
-    urgente: 'Urgente',
-    otro: 'Otro'
+    viaje: 'Viaje',
+    clase: 'Clase',
+    cita_medica: 'Cita médica',
+    sala_plena: 'Sala plena'
   };
 
   const STATUS_LABELS = {
@@ -1346,9 +1345,26 @@
     renderAgenda();
   });
 
+  function syncLegendChips() {
+    document.querySelectorAll('.legend-chip').forEach((chip) => {
+      chip.classList.toggle('active', chip.dataset.cat === state.filterCategory);
+    });
+  }
+
   els.filterCategory.addEventListener('change', (e) => {
     state.filterCategory = e.target.value;
+    syncLegendChips();
     renderAgenda();
+  });
+
+  document.querySelectorAll('.legend-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const cat = chip.dataset.cat;
+      state.filterCategory = state.filterCategory === cat ? 'all' : cat;
+      els.filterCategory.value = state.filterCategory;
+      syncLegendChips();
+      renderAgenda();
+    });
   });
 
   els.filterStatus.addEventListener('change', (e) => {

@@ -115,11 +115,10 @@
           <select id="filterCategory" aria-label="Filtrar por categoría">
             <option value="all">Todas las categorías</option>
             <option value="reunion">Reunión</option>
-            <option value="desarrollo">Desarrollo</option>
-            <option value="diseno">Diseño</option>
-            <option value="entrega">Entrega</option>
-            <option value="urgente">Urgente</option>
-            <option value="otro">Otro</option>
+            <option value="viaje">Viaje</option>
+            <option value="clase">Clase</option>
+            <option value="cita_medica">Cita médica</option>
+            <option value="sala_plena">Sala plena</option>
           </select>
 
           <select id="filterStatus" aria-label="Filtrar por estado">
@@ -136,6 +135,16 @@
           <button class="view-btn" data-view="list">Lista</button>
         </div>
       </div>
+    </div>
+
+    <!-- Convención de colores por categoría -->
+    <div id="categoryLegend" class="category-legend" aria-label="Convención de colores">
+      <span class="legend-title">Categorías:</span>
+      <button type="button" class="legend-chip" data-cat="reunion"><span class="legend-dot cat-dot-reunion"></span>Reunión</button>
+      <button type="button" class="legend-chip" data-cat="viaje"><span class="legend-dot cat-dot-viaje"></span>Viaje</button>
+      <button type="button" class="legend-chip" data-cat="clase"><span class="legend-dot cat-dot-clase"></span>Clase</button>
+      <button type="button" class="legend-chip" data-cat="cita_medica"><span class="legend-dot cat-dot-cita_medica"></span>Cita médica</button>
+      <button type="button" class="legend-chip" data-cat="sala_plena"><span class="legend-dot cat-dot-sala_plena"></span>Sala plena</button>
     </div>
 
     <!-- Main Workspace -->
@@ -201,11 +210,10 @@
             <label for="eventCategory">Categoría</label>
             <select id="eventCategory">
               <option value="reunion">Reunión</option>
-              <option value="desarrollo">Desarrollo</option>
-              <option value="diseno">Diseño</option>
-              <option value="entrega">Entrega</option>
-              <option value="urgente">Urgente</option>
-              <option value="otro">Otro</option>
+              <option value="viaje">Viaje</option>
+              <option value="clase">Clase</option>
+              <option value="cita_medica">Cita médica</option>
+              <option value="sala_plena">Sala plena</option>
             </select>
           </div>
           <div class="form-group">
