@@ -30,6 +30,7 @@ function createSeedRoom() {
         category: 'reunion',
         priority: 'alta',
         status: 'pendiente',
+        modality: 'presencial',
         assignees: ['Ana', 'Carlos', 'Sofía'],
         checklist: [
           { id: crypto.randomUUID(), text: 'Revisar avances del sprint', done: true },
@@ -179,6 +180,7 @@ class AgendaStore {
       category: String(payload.category || 'reunion'),
       priority: String(payload.priority || 'media'),
       status: String(payload.status || 'pendiente'),
+      modality: String(payload.modality || 'presencial'),
       assignees: Array.isArray(payload.assignees)
         ? payload.assignees.map((a) => String(a).trim()).filter(Boolean).slice(0, 20)
         : [],
@@ -222,6 +224,7 @@ class AgendaStore {
       category: payload.category !== undefined ? String(payload.category) : existing.category,
       priority: payload.priority !== undefined ? String(payload.priority) : existing.priority,
       status: payload.status !== undefined ? String(payload.status) : existing.status,
+      modality: payload.modality !== undefined ? String(payload.modality) : (existing.modality || 'presencial'),
       assignees: payload.assignees !== undefined
         ? (Array.isArray(payload.assignees) ? payload.assignees.map((a) => String(a).trim()).filter(Boolean).slice(0, 20) : [])
         : existing.assignees,

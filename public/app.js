@@ -25,6 +25,12 @@
     baja: 'Baja'
   };
 
+  const MODALITY_LABELS = {
+    presencial: 'PRESENCIAL',
+    virtual: 'VIRTUAL',
+    hibrida: 'HÍBRIDA'
+  };
+
   // --- State ---
   const urlParams = new URLSearchParams(window.location.search);
   const initialRoom = (urlParams.get('room') || 'general').trim().toLowerCase() || 'general';
@@ -114,6 +120,7 @@
     eventCategory: document.getElementById('eventCategory'),
     eventPriority: document.getElementById('eventPriority'),
     eventStatus: document.getElementById('eventStatus'),
+    eventModality: document.getElementById('eventModality'),
     eventAssignees: document.getElementById('eventAssignees'),
     eventDescription: document.getElementById('eventDescription'),
     newChecklistInput: document.getElementById('newChecklistInput'),
@@ -191,6 +198,23 @@
     const diffHr = Math.floor(diffMin / 60);
     if (diffHr < 24) return `hace ${diffHr}h`;
     return new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+  }
+
+  function formatTime12h(hhmm) {
+    if (!hhmm || !hhmm.includes(':')) return hhmm || '';
+    const [hStr, mStr] = hhmm.split(':');
+    let h = parseInt(hStr, 10);
+    const suffix = h >= 12 ? 'p.m.' : 'a.m.';
+    h = h % 12;
+    if (h === 0) h = 12;
+    return `${h}:${mStr} ${suffix}`;
+  }
+
+  function formatTimeRange12h(start, end) {
+    const s = formatTime12h(start);
+    const e = formatTime12h(end);
+    if (s && e) return `${s} - ${e}`;
+    return s || e || '';
   }
 
   function showToast(message) {
@@ -305,6 +329,7 @@
       category: row.category || 'reunion',
       priority: row.priority || 'media',
       status: row.status || 'pendiente',
+      modality: row.modality || 'presencial',
       assignees: Array.isArray(row.assignees) ? row.assignees : [],
       checklist: Array.isArray(row.checklist) ? row.checklist : [],
       createdBy: row.created_by || 'Colaborador',
@@ -492,6 +517,7 @@
           category: ev.category || 'reunion',
           priority: ev.priority || 'media',
           status: ev.status || 'pendiente',
+          modality: ev.modality || 'presencial',
           assignees: ev.assignees || [],
           checklist: ev.checklist || [],
           created_by: state.user.userName,
@@ -532,6 +558,7 @@
         if (ev.category !== undefined) patch.category = ev.category;
         if (ev.priority !== undefined) patch.priority = ev.priority;
         if (ev.status !== undefined) patch.status = ev.status;
+        if (ev.modality !== undefined) patch.modality = ev.modality;
         if (ev.assignees !== undefined) patch.assignees = ev.assignees;
         if (ev.checklist !== undefined) patch.checklist = ev.checklist;
 
@@ -816,18 +843,26 @@
 
     const editors = state.users.filter((u) => u.clientId !== state.clientId && u.editingEventId === ev.id);
 
+    const modalityKey = ev.modality || 'presencial';
+    const modalityLabel = MODALITY_LABELS[modalityKey] || String(modalityKey).toUpperCase();
+    const priorityKey = ev.priority || 'media';
+    const priorityLabel = (PRIORITY_LABELS[priorityKey] || priorityKey).toUpperCase();
+
     card.innerHTML = `
       <div class="event-top">
-        <span class="event-time">${escapeHtml(ev.startTime || '')}${ev.endTime ? ' - ' + escapeHtml(ev.endTime) : ''}</span>
-        <button class="status-toggle ${ev.status === 'completado' ? 'done' : ev.status === 'en_progreso' ? 'in-progress' : ''}" title="Cambiar estado">
-          ${ev.status === 'completado' ? '✓' : ev.status === 'en_progreso' ? '•' : ''}
-        </button>
+        <span class="event-time">${escapeHtml(formatTimeRange12h(ev.startTime, ev.endTime))}</span>
+        <span class="priority-pill priority-pill-${escapeHtml(priorityKey)}">${escapeHtml(priorityLabel)}</span>
       </div>
       <div class="event-title">${escapeHtml(ev.title)}</div>
-      <div class="event-meta">
-        <span class="badge">${escapeHtml(CATEGORY_LABELS[ev.category] || ev.category)}</span>
-        <span class="badge badge-${escapeHtml(ev.priority)}">${escapeHtml(PRIORITY_LABELS[ev.priority] || ev.priority)}</span>
-        ${totalChecklist > 0 ? `<span class="badge">☑ ${doneChecklist}/${totalChecklist}</span>` : ''}
+      <div class="event-divider"></div>
+      <div class="event-bottom">
+        <span class="modality-pill">${escapeHtml(modalityLabel)}</span>
+        <div class="event-bottom-right">
+          ${totalChecklist > 0 ? `<span class="badge">☑ ${doneChecklist}/${totalChecklist}</span>` : ''}
+          <button class="status-toggle ${ev.status === 'completado' ? 'done' : ev.status === 'en_progreso' ? 'in-progress' : ''}" title="Cambiar estado">
+            ${ev.status === 'completado' ? '✓' : ev.status === 'en_progreso' ? '•' : ''}
+          </button>
+        </div>
       </div>
       ${(ev.assignees && ev.assignees.length)
         ? `<div class="assignees-chips">${ev.assignees.map((a) => `<span class="assignee-chip">${escapeHtml(a)}</span>`).join('')}</div>`
@@ -979,6 +1014,7 @@
     els.eventCategory.value = 'reunion';
     els.eventPriority.value = 'media';
     els.eventStatus.value = 'pendiente';
+    els.eventModality.value = 'presencial';
     els.eventAssignees.value = '';
     els.eventDescription.value = '';
     state.editingChecklist = [];
@@ -1004,6 +1040,7 @@
     els.eventCategory.value = ev.category || 'reunion';
     els.eventPriority.value = ev.priority || 'media';
     els.eventStatus.value = ev.status || 'pendiente';
+    els.eventModality.value = ev.modality || 'presencial';
     els.eventAssignees.value = (ev.assignees || []).join(', ');
     els.eventDescription.value = ev.description || '';
     state.editingChecklist = (ev.checklist || []).map((c) => ({ ...c }));
@@ -1122,6 +1159,7 @@
       category: els.eventCategory.value,
       priority: els.eventPriority.value,
       status: els.eventStatus.value,
+      modality: els.eventModality.value,
       assignees,
       description: els.eventDescription.value.trim(),
       checklist: state.editingChecklist

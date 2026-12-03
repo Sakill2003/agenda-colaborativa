@@ -12,6 +12,7 @@ create table if not exists public.agenda_events (
   category text not null default 'reunion',
   priority text not null default 'media',
   status text not null default 'pendiente',
+  modality text not null default 'presencial',
   assignees jsonb not null default '[]'::jsonb,
   checklist jsonb not null default '[]'::jsonb,
   created_by text not null default 'Colaborador',
@@ -19,6 +20,9 @@ create table if not exists public.agenda_events (
   updated_at timestamptz not null default now(),
   version integer not null default 1
 );
+
+alter table public.agenda_events
+  add column if not exists modality text not null default 'presencial';
 
 create index if not exists idx_agenda_events_room_date
   on public.agenda_events (room_id, date);
