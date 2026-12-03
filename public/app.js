@@ -1,0 +1,1374 @@
+(() => {
+  const AVATAR_COLORS = [
+    '#4f46e5', '#0ea5e9', '#10b981', '#f59e0b',
+    '#ec4899', '#8b5cf6', '#ef4444', '#14b8a6'
+  ];
+
+  const CATEGORY_LABELS = {
+    reunion: 'Reunión',
+    desarrollo: 'Desarrollo',
+    diseno: 'Diseño',
+    entrega: 'Entrega',
+    urgente: 'Urgente',
+    otro: 'Otro'
+  };
+
+  const STATUS_LABELS = {
+    pendiente: 'Pendiente',
+    en_progreso: 'En progreso',
+    completado: 'Completado'
+  };
+
+  const PRIORITY_LABELS = {
+    alta: 'Alta',
+    media: 'Media',
+    baja: 'Baja'
+  };
+
+  // --- State ---
+  const urlParams = new URLSearchParams(window.location.search);
+  const initialRoom = (urlParams.get('room') || 'general').trim().toLowerCase() || 'general';
+
+  const state = {
+    mode: 'ws', // 'ws' | 'supabase'
+    ws: null,
+    supabase: null,
+    sbChannel: null,
+    clientId: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+    roomId: initialRoom,
+    events: [],
+    activity: [],
+    users: [],
+    editingEventId: null,
+    view: 'week', // 'week' | 'month' | 'list'
+    anchorDate: new Date(),
+    search: '',
+    filterCategory: 'all',
+    filterStatus: 'all',
+    editingChecklist: [],
+    pulsingEventIds: new Set(),
+    user: loadProfile()
+  };
+
+  function loadProfile() {
+    const savedName = localStorage.getItem('agendasync_name');
+    const savedColor = localStorage.getItem('agendasync_color');
+    const randomColor = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
+    const randomSuffix = Math.floor(100 + Math.random() * 900);
+    return {
+      userName: savedName || `Usuario ${randomSuffix}`,
+      userColor: savedColor || randomColor
+    };
+  }
+
+  function saveProfile(userName, userColor) {
+    state.user.userName = userName;
+    state.user.userColor = userColor;
+    localStorage.setItem('agendasync_name', userName);
+    localStorage.setItem('agendasync_color', userColor);
+  }
+
+  // --- DOM Elements ---
+  const els = {
+    roomNameDisplay: document.getElementById('roomNameDisplay'),
+    roomBtn: document.getElementById('roomBtn'),
+    copyLinkBtn: document.getElementById('copyLinkBtn'),
+    connectionStatus: document.getElementById('connectionStatus'),
+    searchInput: document.getElementById('searchInput'),
+    onlineUsersList: document.getElementById('onlineUsersList'),
+    onlineCount: document.getElementById('onlineCount'),
+    profileBtn: document.getElementById('profileBtn'),
+    myAvatar: document.getElementById('myAvatar'),
+    myNameLabel: document.getElementById('myNameLabel'),
+    toggleActivityBtn: document.getElementById('toggleActivityBtn'),
+    closeActivityBtn: document.getElementById('closeActivityBtn'),
+    activityPanel: document.getElementById('activityPanel'),
+    activityList: document.getElementById('activityList'),
+    themeToggleBtn: document.getElementById('themeToggleBtn'),
+    themeIconSun: document.getElementById('themeIconSun'),
+    themeIconMoon: document.getElementById('themeIconMoon'),
+    newEventBtn: document.getElementById('newEventBtn'),
+    todayBtn: document.getElementById('todayBtn'),
+    prevPeriodBtn: document.getElementById('prevPeriodBtn'),
+    nextPeriodBtn: document.getElementById('nextPeriodBtn'),
+    periodTitle: document.getElementById('periodTitle'),
+    filterCategory: document.getElementById('filterCategory'),
+    filterStatus: document.getElementById('filterStatus'),
+    viewBtns: document.querySelectorAll('.view-btn'),
+    agendaContainer: document.getElementById('agendaContainer'),
+
+    // Event modal
+    eventModal: document.getElementById('eventModal'),
+    eventModalTitle: document.getElementById('eventModalTitle'),
+    eventMetaInfo: document.getElementById('eventMetaInfo'),
+    concurrentEditorsBanner: document.getElementById('concurrentEditorsBanner'),
+    closeEventModal: document.getElementById('closeEventModal'),
+    cancelEventBtn: document.getElementById('cancelEventBtn'),
+    deleteEventBtn: document.getElementById('deleteEventBtn'),
+    eventForm: document.getElementById('eventForm'),
+    eventId: document.getElementById('eventId'),
+    eventTitle: document.getElementById('eventTitle'),
+    eventDate: document.getElementById('eventDate'),
+    eventStartTime: document.getElementById('eventStartTime'),
+    eventEndTime: document.getElementById('eventEndTime'),
+    eventCategory: document.getElementById('eventCategory'),
+    eventPriority: document.getElementById('eventPriority'),
+    eventStatus: document.getElementById('eventStatus'),
+    eventAssignees: document.getElementById('eventAssignees'),
+    eventDescription: document.getElementById('eventDescription'),
+    newChecklistInput: document.getElementById('newChecklistInput'),
+    addChecklistBtn: document.getElementById('addChecklistBtn'),
+    modalChecklist: document.getElementById('modalChecklist'),
+
+    // Profile modal
+    profileModal: document.getElementById('profileModal'),
+    closeProfileModal: document.getElementById('closeProfileModal'),
+    profileForm: document.getElementById('profileForm'),
+    profileNameInput: document.getElementById('profileNameInput'),
+    colorPicker: document.getElementById('colorPicker'),
+
+    // Room modal
+    roomModal: document.getElementById('roomModal'),
+    closeRoomModal: document.getElementById('closeRoomModal'),
+    roomForm: document.getElementById('roomForm'),
+    roomNameInput: document.getElementById('roomNameInput'),
+
+    // Share modal
+    shareModal: document.getElementById('shareModal'),
+    closeShareModal: document.getElementById('closeShareModal'),
+    shareRoomName: document.getElementById('shareRoomName'),
+    shareModalBody: document.getElementById('shareModalBody'),
+
+    toastContainer: document.getElementById('toastContainer')
+  };
+
+  // --- Helpers ---
+  function toDateStr(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function parseDateStr(str) {
+    const [y, m, d] = str.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  function getMonday(date) {
+    const d = new Date(date);
+    const day = d.getDay();
+    const diff = day === 0 ? -6 : 1 - day;
+    d.setDate(d.getDate() + diff);
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }
+
+  function getInitials(name) {
+    return (name || '?')
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((p) => p[0])
+      .join('')
+      .toUpperCase();
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatRelativeTime(iso) {
+    const diffSec = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+    if (diffSec < 10) return 'ahora mismo';
+    if (diffSec < 60) return `hace ${diffSec}s`;
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `hace ${diffMin}m`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `hace ${diffHr}h`;
+    return new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+  }
+
+  function showToast(message) {
+    const toast = document.createElement('div');
+    toast.className = 'toast';
+    toast.textContent = message;
+    els.toastContainer.appendChild(toast);
+    setTimeout(() => {
+      toast.remove();
+    }, 3500);
+  }
+
+  // --- Theme ---
+  function initTheme() {
+    const saved = localStorage.getItem('agendasync_theme') || 'light';
+    applyTheme(saved);
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('agendasync_theme', theme);
+    els.themeIconSun.style.display = theme === 'dark' ? 'block' : 'none';
+    els.themeIconMoon.style.display = theme === 'light' ? 'block' : 'none';
+  }
+
+  // --- WebSocket ---
+  let reconnectTimer = null;
+
+  function setConnectionStatus(status) {
+    els.connectionStatus.classList.remove('status-connecting', 'status-live', 'status-offline');
+    const textEl = els.connectionStatus.querySelector('.status-text');
+    if (status === 'live') {
+      els.connectionStatus.classList.add('status-live');
+      textEl.textContent = 'En vivo';
+    } else if (status === 'offline') {
+      els.connectionStatus.classList.add('status-offline');
+      textEl.textContent = 'Reconectando...';
+    } else {
+      els.connectionStatus.classList.add('status-connecting');
+      textEl.textContent = 'Conectando...';
+    }
+  }
+
+  function connectWS() {
+    if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    setConnectionStatus('connecting');
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${window.location.host}`);
+    state.ws = ws;
+
+    ws.addEventListener('open', () => {
+      setConnectionStatus('live');
+      wsSend({
+        type: 'join',
+        roomId: state.roomId,
+        userName: state.user.userName,
+        userColor: state.user.userColor
+      });
+    });
+
+    ws.addEventListener('message', (e) => {
+      let msg;
+      try {
+        msg = JSON.parse(e.data);
+      } catch {
+        return;
+      }
+      handleServerMessage(msg);
+    });
+
+    ws.addEventListener('close', () => {
+      setConnectionStatus('offline');
+      clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(connectWS, 2000);
+    });
+  }
+
+  function wsSend(payload) {
+    if (state.mode === 'supabase') {
+      sbSend(payload);
+      return;
+    }
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify(payload));
+    }
+  }
+
+  // --- Supabase Realtime Adapter (Vercel + Supabase) ---
+  function loadSupabaseSdk() {
+    if (window.supabase && window.supabase.createClient) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('No se pudo cargar Supabase SDK'));
+      document.head.appendChild(script);
+    });
+  }
+
+  function mapRowToEvent(row) {
+    return {
+      id: row.id,
+      title: row.title,
+      description: row.description || '',
+      date: row.date,
+      startTime: row.start_time || '09:00',
+      endTime: row.end_time || '10:00',
+      category: row.category || 'reunion',
+      priority: row.priority || 'media',
+      status: row.status || 'pendiente',
+      assignees: Array.isArray(row.assignees) ? row.assignees : [],
+      checklist: Array.isArray(row.checklist) ? row.checklist : [],
+      createdBy: row.created_by || 'Colaborador',
+      updatedBy: row.updated_by || 'Colaborador',
+      updatedAt: row.updated_at || new Date().toISOString(),
+      version: row.version || 1
+    };
+  }
+
+  function mapRowToActivity(row) {
+    return {
+      id: row.id,
+      userName: row.user_name,
+      userColor: row.user_color,
+      action: row.action,
+      targetTitle: row.target_title,
+      timestamp: row.timestamp
+    };
+  }
+
+  async function connectSupabase(supabaseUrl, supabaseAnonKey) {
+    state.mode = 'supabase';
+    setConnectionStatus('connecting');
+    await loadSupabaseSdk();
+    state.supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+    await joinSupabaseRoom(state.roomId);
+  }
+
+  async function joinSupabaseRoom(roomId) {
+    state.roomId = roomId;
+    els.roomNameDisplay.textContent = roomId;
+    setConnectionStatus('connecting');
+
+    if (state.sbChannel) {
+      await state.supabase.removeChannel(state.sbChannel);
+      state.sbChannel = null;
+    }
+
+    const [{ data: eventsData }, { data: activityData }] = await Promise.all([
+      state.supabase
+        .from('agenda_events')
+        .select('*')
+        .eq('room_id', roomId)
+        .order('date', { ascending: true }),
+      state.supabase
+        .from('agenda_activity')
+        .select('*')
+        .eq('room_id', roomId)
+        .order('timestamp', { ascending: false })
+        .limit(50)
+    ]);
+
+    state.events = (eventsData || []).map(mapRowToEvent);
+    state.activity = (activityData || []).map(mapRowToActivity);
+    renderAll();
+
+    const channel = state.supabase.channel(`agenda:${roomId}`, {
+      config: { presence: { key: state.clientId } }
+    });
+
+    channel.on('presence', { event: 'sync' }, () => {
+      const presenceState = channel.presenceState();
+      const users = [];
+      for (const entries of Object.values(presenceState)) {
+        if (entries && entries.length > 0) {
+          users.push(entries[0]);
+        }
+      }
+      state.users = users;
+      renderPresence();
+      renderAgenda();
+      updateConcurrentEditorsBanner();
+    });
+
+    channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'agenda_events', filter: `room_id=eq.${roomId}` },
+      (payload) => {
+        if (payload.eventType === 'INSERT') {
+          const ev = mapRowToEvent(payload.new);
+          if (!state.events.some((e) => e.id === ev.id)) {
+            state.events.push(ev);
+          }
+          if (ev.updatedBy !== state.user.userName) {
+            pulseEvent(ev.id);
+            showToast(`${ev.updatedBy} creó "${ev.title}"`);
+          }
+          renderAgenda();
+        } else if (payload.eventType === 'UPDATE') {
+          const ev = mapRowToEvent(payload.new);
+          const idx = state.events.findIndex((e) => e.id === ev.id);
+          if (idx !== -1) state.events[idx] = ev;
+          else state.events.push(ev);
+          if (ev.updatedBy !== state.user.userName) {
+            pulseEvent(ev.id);
+            showToast(`${ev.updatedBy} actualizó "${ev.title}"`);
+            if (els.eventModal.classList.contains('open') && els.eventId.value === ev.id) {
+              els.eventMetaInfo.textContent = `Actualizado por ${ev.updatedBy} (${formatRelativeTime(ev.updatedAt)})`;
+            }
+          }
+          renderAgenda();
+        } else if (payload.eventType === 'DELETE') {
+          const deletedId = payload.old && payload.old.id;
+          if (deletedId) {
+            state.events = state.events.filter((e) => e.id !== deletedId);
+            if (els.eventModal.classList.contains('open') && els.eventId.value === deletedId) {
+              closeEventModal();
+            }
+            renderAgenda();
+          }
+        }
+      }
+    );
+
+    channel.on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'agenda_activity', filter: `room_id=eq.${roomId}` },
+      (payload) => {
+        const act = mapRowToActivity(payload.new);
+        if (!state.activity.some((a) => a.id === act.id)) {
+          state.activity.unshift(act);
+          renderActivity();
+        }
+      }
+    );
+
+    state.sbChannel = channel;
+    channel.subscribe(async (status) => {
+      if (status === 'SUBSCRIBED') {
+        setConnectionStatus('live');
+        await channel.track({
+          clientId: state.clientId,
+          userName: state.user.userName,
+          userColor: state.user.userColor,
+          editingEventId: state.editingEventId
+        });
+      } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
+        setConnectionStatus('offline');
+      }
+    });
+  }
+
+  async function sbLogActivity(action, targetTitle) {
+    await state.supabase.from('agenda_activity').insert({
+      room_id: state.roomId,
+      user_name: state.user.userName,
+      user_color: state.user.userColor,
+      action,
+      target_title: targetTitle
+    });
+  }
+
+  async function sbSend(payload) {
+    if (!state.supabase) return;
+
+    switch (payload.type) {
+      case 'join':
+        await joinSupabaseRoom(payload.roomId || state.roomId);
+        break;
+
+      case 'update_profile':
+      case 'editing_state':
+        if (payload.type === 'editing_state') {
+          state.editingEventId = payload.eventId || null;
+        }
+        if (state.sbChannel) {
+          await state.sbChannel.track({
+            clientId: state.clientId,
+            userName: state.user.userName,
+            userColor: state.user.userColor,
+            editingEventId: state.editingEventId
+          });
+        }
+        break;
+
+      case 'create_event': {
+        const ev = payload.event || {};
+        const row = {
+          room_id: state.roomId,
+          title: ev.title || 'Sin título',
+          description: ev.description || '',
+          date: ev.date,
+          start_time: ev.startTime || '09:00',
+          end_time: ev.endTime || '10:00',
+          category: ev.category || 'reunion',
+          priority: ev.priority || 'media',
+          status: ev.status || 'pendiente',
+          assignees: ev.assignees || [],
+          checklist: ev.checklist || [],
+          created_by: state.user.userName,
+          updated_by: state.user.userName,
+          updated_at: new Date().toISOString(),
+          version: 1
+        };
+        const { data, error } = await state.supabase
+          .from('agenda_events')
+          .insert(row)
+          .select()
+          .single();
+        if (!error && data) {
+          const created = mapRowToEvent(data);
+          if (!state.events.some((e) => e.id === created.id)) {
+            state.events.push(created);
+            renderAgenda();
+          }
+          await sbLogActivity('creó', created.title);
+        }
+        break;
+      }
+
+      case 'update_event': {
+        const ev = payload.event || {};
+        const existing = state.events.find((e) => e.id === ev.id);
+        if (!existing) return;
+        const patch = {
+          updated_by: state.user.userName,
+          updated_at: new Date().toISOString(),
+          version: (existing.version || 1) + 1
+        };
+        if (ev.title !== undefined) patch.title = ev.title;
+        if (ev.description !== undefined) patch.description = ev.description;
+        if (ev.date !== undefined) patch.date = ev.date;
+        if (ev.startTime !== undefined) patch.start_time = ev.startTime;
+        if (ev.endTime !== undefined) patch.end_time = ev.endTime;
+        if (ev.category !== undefined) patch.category = ev.category;
+        if (ev.priority !== undefined) patch.priority = ev.priority;
+        if (ev.status !== undefined) patch.status = ev.status;
+        if (ev.assignees !== undefined) patch.assignees = ev.assignees;
+        if (ev.checklist !== undefined) patch.checklist = ev.checklist;
+
+        const { data, error } = await state.supabase
+          .from('agenda_events')
+          .update(patch)
+          .eq('id', ev.id)
+          .select()
+          .single();
+        if (!error && data) {
+          const updated = mapRowToEvent(data);
+          const idx = state.events.findIndex((e) => e.id === updated.id);
+          if (idx !== -1) state.events[idx] = updated;
+          renderAgenda();
+          let action = 'actualizó';
+          if (existing.status !== updated.status && updated.status === 'completado') {
+            action = 'completó';
+          } else if (existing.date !== updated.date) {
+            action = `reprogramó al ${updated.date}`;
+          }
+          await sbLogActivity(action, updated.title);
+        }
+        break;
+      }
+
+      case 'delete_event': {
+        const existing = state.events.find((e) => e.id === payload.eventId);
+        const { error } = await state.supabase
+          .from('agenda_events')
+          .delete()
+          .eq('id', payload.eventId);
+        if (!error) {
+          state.events = state.events.filter((e) => e.id !== payload.eventId);
+          renderAgenda();
+          if (existing) await sbLogActivity('eliminó', existing.title);
+        }
+        break;
+      }
+    }
+  }
+
+  function handleServerMessage(msg) {
+    switch (msg.type) {
+      case 'init':
+        state.clientId = msg.clientId;
+        state.roomId = msg.roomId;
+        state.events = msg.events || [];
+        state.activity = msg.activity || [];
+        state.users = msg.users || [];
+        els.roomNameDisplay.textContent = state.roomId;
+        renderAll();
+        break;
+
+      case 'presence':
+        state.users = msg.users || [];
+        renderPresence();
+        renderAgenda();
+        updateConcurrentEditorsBanner();
+        break;
+
+      case 'event_created': {
+        if (!state.events.some((ev) => ev.id === msg.event.id)) {
+          state.events.push(msg.event);
+        }
+        if (msg.activity) state.activity.unshift(msg.activity);
+        if (msg.actorClientId !== state.clientId) {
+          pulseEvent(msg.event.id);
+          showToast(`${msg.actorName} creó "${msg.event.title}"`);
+        }
+        renderAgenda();
+        renderActivity();
+        break;
+      }
+
+      case 'event_updated': {
+        const idx = state.events.findIndex((ev) => ev.id === msg.event.id);
+        if (idx !== -1) {
+          state.events[idx] = msg.event;
+        } else {
+          state.events.push(msg.event);
+        }
+        if (msg.activity) state.activity.unshift(msg.activity);
+        if (msg.actorClientId !== state.clientId) {
+          pulseEvent(msg.event.id);
+          showToast(`${msg.actorName} actualizó "${msg.event.title}"`);
+          // Si estamos viendo el mismo evento en el modal, actualizar metadata
+          if (els.eventModal.classList.contains('open') && els.eventId.value === msg.event.id) {
+            els.eventMetaInfo.textContent = `Actualizado por ${msg.event.updatedBy} (${formatRelativeTime(msg.event.updatedAt)})`;
+          }
+        }
+        renderAgenda();
+        renderActivity();
+        break;
+      }
+
+      case 'event_deleted': {
+        state.events = state.events.filter((ev) => ev.id !== msg.eventId);
+        if (msg.activity) state.activity.unshift(msg.activity);
+        if (msg.actorClientId !== state.clientId) {
+          showToast(`${msg.actorName} eliminó un evento`);
+          if (els.eventModal.classList.contains('open') && els.eventId.value === msg.eventId) {
+            closeEventModal();
+          }
+        }
+        renderAgenda();
+        renderActivity();
+        break;
+      }
+    }
+  }
+
+  function pulseEvent(eventId) {
+    state.pulsingEventIds.add(eventId);
+    setTimeout(() => {
+      state.pulsingEventIds.delete(eventId);
+    }, 1800);
+  }
+
+  // --- Filtering ---
+  function getFilteredEvents() {
+    const q = state.search.trim().toLowerCase();
+    return state.events
+      .filter((ev) => {
+        if (state.filterCategory !== 'all' && ev.category !== state.filterCategory) return false;
+        if (state.filterStatus !== 'all' && ev.status !== state.filterStatus) return false;
+        if (q) {
+          const haystack = [
+            ev.title,
+            ev.description,
+            ...(ev.assignees || [])
+          ].join(' ').toLowerCase();
+          if (!haystack.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.date !== b.date) return a.date.localeCompare(b.date);
+        return (a.startTime || '').localeCompare(b.startTime || '');
+      });
+  }
+
+  // --- Rendering ---
+  function renderAll() {
+    renderProfileUI();
+    renderPresence();
+    renderAgenda();
+    renderActivity();
+  }
+
+  function renderProfileUI() {
+    els.myAvatar.textContent = getInitials(state.user.userName);
+    els.myAvatar.style.background = state.user.userColor;
+    els.myNameLabel.textContent = state.user.userName;
+  }
+
+  function renderPresence() {
+    els.onlineUsersList.innerHTML = '';
+    const maxShow = 6;
+    state.users.slice(0, maxShow).forEach((u) => {
+      const badge = document.createElement('span');
+      badge.className = 'avatar-badge';
+      badge.style.background = u.userColor;
+      badge.textContent = getInitials(u.userName);
+      badge.title = u.clientId === state.clientId ? `${u.userName} (Tú)` : u.userName;
+      els.onlineUsersList.appendChild(badge);
+    });
+    const count = state.users.length;
+    els.onlineCount.textContent = count === 1 ? '1 en línea' : `${count} en línea`;
+  }
+
+  function renderActivity() {
+    els.activityList.innerHTML = '';
+    if (state.activity.length === 0) {
+      els.activityList.innerHTML = '<li class="activity-subtitle">Sin actividad reciente.</li>';
+      return;
+    }
+    state.activity.slice(0, 40).forEach((item) => {
+      const li = document.createElement('li');
+      li.className = 'activity-item';
+      li.innerHTML = `
+        <span class="avatar-badge" style="background:${escapeHtml(item.userColor)}">${escapeHtml(getInitials(item.userName))}</span>
+        <div>
+          <div><strong>${escapeHtml(item.userName)}</strong> ${escapeHtml(item.action)} <em>"${escapeHtml(item.targetTitle)}"</em></div>
+          <div class="activity-time">${formatRelativeTime(item.timestamp)}</div>
+        </div>
+      `;
+      els.activityList.appendChild(li);
+    });
+  }
+
+  function renderAgenda() {
+    const filtered = getFilteredEvents();
+    if (state.view === 'week') {
+      renderWeekView(filtered);
+    } else if (state.view === 'month') {
+      renderMonthView(filtered);
+    } else {
+      renderListView(filtered);
+    }
+  }
+
+  function renderWeekView(events) {
+    const monday = getMonday(state.anchorDate);
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+
+    const fmtMonth = { day: 'numeric', month: 'short' };
+    els.periodTitle.textContent = `${monday.toLocaleDateString('es-ES', fmtMonth)} – ${sunday.toLocaleDateString('es-ES', { ...fmtMonth, year: 'numeric' })}`;
+
+    const todayStr = toDateStr(new Date());
+    const grid = document.createElement('div');
+    grid.className = 'week-grid';
+
+    for (let i = 0; i < 7; i++) {
+      const dayDate = new Date(monday);
+      dayDate.setDate(monday.getDate() + i);
+      const dateStr = toDateStr(dayDate);
+
+      const col = document.createElement('div');
+      col.className = 'day-column' + (dateStr === todayStr ? ' is-today' : '');
+      col.dataset.date = dateStr;
+
+      // Drag and drop target
+      col.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        col.classList.add('drag-over');
+      });
+      col.addEventListener('dragleave', () => col.classList.remove('drag-over'));
+      col.addEventListener('drop', (e) => {
+        e.preventDefault();
+        col.classList.remove('drag-over');
+        const eventId = e.dataTransfer.getData('text/plain');
+        const ev = state.events.find((item) => item.id === eventId);
+        if (ev && ev.date !== dateStr) {
+          wsSend({ type: 'update_event', event: { id: ev.id, date: dateStr } });
+        }
+      });
+
+      const dayName = dayDate.toLocaleDateString('es-ES', { weekday: 'short' });
+      const header = document.createElement('div');
+      header.className = 'day-header';
+      header.innerHTML = `
+        <div>
+          <div class="day-name">${dayName}</div>
+          <div class="day-number">${dayDate.getDate()}</div>
+        </div>
+        <button class="day-add-btn" title="Agregar evento este día">+</button>
+      `;
+      header.querySelector('.day-add-btn').addEventListener('click', () => openNewEventModal(dateStr));
+      col.appendChild(header);
+
+      const list = document.createElement('div');
+      list.className = 'day-events';
+      const dayEvents = events.filter((ev) => ev.date === dateStr);
+      dayEvents.forEach((ev) => list.appendChild(createEventCard(ev)));
+      col.appendChild(list);
+
+      grid.appendChild(col);
+    }
+
+    els.agendaContainer.innerHTML = '';
+    els.agendaContainer.appendChild(grid);
+  }
+
+  function createEventCard(ev) {
+    const card = document.createElement('div');
+    const isCompleted = ev.status === 'completado';
+    const isPulsing = state.pulsingEventIds.has(ev.id);
+    card.className = `event-card${isCompleted ? ' is-completed' : ''}${isPulsing ? ' remote-pulse' : ''}`;
+    card.dataset.category = ev.category || 'reunion';
+    card.draggable = true;
+
+    card.addEventListener('dragstart', (e) => {
+      card.classList.add('dragging');
+      e.dataTransfer.setData('text/plain', ev.id);
+    });
+    card.addEventListener('dragend', () => card.classList.remove('dragging'));
+    card.addEventListener('click', () => openEditEventModal(ev.id));
+
+    const totalChecklist = (ev.checklist || []).length;
+    const doneChecklist = (ev.checklist || []).filter((c) => c.done).length;
+
+    const editors = state.users.filter((u) => u.clientId !== state.clientId && u.editingEventId === ev.id);
+
+    card.innerHTML = `
+      <div class="event-top">
+        <span class="event-time">${escapeHtml(ev.startTime || '')}${ev.endTime ? ' - ' + escapeHtml(ev.endTime) : ''}</span>
+        <button class="status-toggle ${ev.status === 'completado' ? 'done' : ev.status === 'en_progreso' ? 'in-progress' : ''}" title="Cambiar estado">
+          ${ev.status === 'completado' ? '✓' : ev.status === 'en_progreso' ? '•' : ''}
+        </button>
+      </div>
+      <div class="event-title">${escapeHtml(ev.title)}</div>
+      <div class="event-meta">
+        <span class="badge">${escapeHtml(CATEGORY_LABELS[ev.category] || ev.category)}</span>
+        <span class="badge badge-${escapeHtml(ev.priority)}">${escapeHtml(PRIORITY_LABELS[ev.priority] || ev.priority)}</span>
+        ${totalChecklist > 0 ? `<span class="badge">☑ ${doneChecklist}/${totalChecklist}</span>` : ''}
+      </div>
+      ${(ev.assignees && ev.assignees.length)
+        ? `<div class="assignees-chips">${ev.assignees.map((a) => `<span class="assignee-chip">${escapeHtml(a)}</span>`).join('')}</div>`
+        : ''}
+      ${editors.map((ed) => `<div class="editing-indicator" style="background:${escapeHtml(ed.userColor)}">✎ ${escapeHtml(ed.userName)} editando...</div>`).join('')}
+    `;
+
+    card.querySelector('.status-toggle').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const nextStatus = ev.status === 'pendiente'
+        ? 'en_progreso'
+        : ev.status === 'en_progreso'
+          ? 'completado'
+          : 'pendiente';
+      wsSend({ type: 'update_event', event: { id: ev.id, status: nextStatus } });
+    });
+
+    return card;
+  }
+
+  function renderMonthView(events) {
+    const year = state.anchorDate.getFullYear();
+    const month = state.anchorDate.getMonth();
+    els.periodTitle.textContent = state.anchorDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+
+    const firstDayOfMonth = new Date(year, month, 1);
+    const startGrid = getMonday(firstDayOfMonth);
+    const todayStr = toDateStr(new Date());
+
+    const grid = document.createElement('div');
+    grid.className = 'month-grid';
+
+    ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].forEach((wd) => {
+      const h = document.createElement('div');
+      h.className = 'month-weekday';
+      h.textContent = wd;
+      grid.appendChild(h);
+    });
+
+    for (let i = 0; i < 42; i++) {
+      const cellDate = new Date(startGrid);
+      cellDate.setDate(startGrid.getDate() + i);
+      const dateStr = toDateStr(cellDate);
+
+      const cell = document.createElement('div');
+      cell.className = 'month-cell'
+        + (cellDate.getMonth() !== month ? ' other-month' : '')
+        + (dateStr === todayStr ? ' is-today' : '');
+
+      cell.addEventListener('click', () => openNewEventModal(dateStr));
+
+      const num = document.createElement('div');
+      num.className = 'month-day-num';
+      num.textContent = cellDate.getDate();
+      cell.appendChild(num);
+
+      const dayEvents = events.filter((ev) => ev.date === dateStr);
+      dayEvents.slice(0, 3).forEach((ev) => {
+        const pill = document.createElement('div');
+        pill.className = 'month-pill';
+        pill.dataset.category = ev.category;
+        pill.textContent = `${ev.startTime ? ev.startTime + ' ' : ''}${ev.title}`;
+        pill.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openEditEventModal(ev.id);
+        });
+        cell.appendChild(pill);
+      });
+
+      if (dayEvents.length > 3) {
+        const more = document.createElement('div');
+        more.className = 'activity-subtitle';
+        more.textContent = `+${dayEvents.length - 3} más`;
+        cell.appendChild(more);
+      }
+
+      grid.appendChild(cell);
+    }
+
+    els.agendaContainer.innerHTML = '';
+    els.agendaContainer.appendChild(grid);
+  }
+
+  function renderListView(events) {
+    els.periodTitle.textContent = 'Lista completa de agenda';
+    const wrapper = document.createElement('div');
+    wrapper.className = 'list-view';
+
+    if (events.length === 0) {
+      wrapper.innerHTML = '<div class="list-empty">No hay eventos que coincidan con los filtros actuales.</div>';
+      els.agendaContainer.innerHTML = '';
+      els.agendaContainer.appendChild(wrapper);
+      return;
+    }
+
+    const grouped = new Map();
+    events.forEach((ev) => {
+      if (!grouped.has(ev.date)) grouped.set(ev.date, []);
+      grouped.get(ev.date).push(ev);
+    });
+
+    for (const [dateStr, dayEvents] of grouped.entries()) {
+      const group = document.createElement('div');
+      group.className = 'list-day-group';
+
+      const d = parseDateStr(dateStr);
+      const label = d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      const header = document.createElement('div');
+      header.className = 'list-day-header';
+      header.innerHTML = `<span>${label}</span><span>${dayEvents.length} evento(s)</span>`;
+      group.appendChild(header);
+
+      dayEvents.forEach((ev) => {
+        const row = document.createElement('div');
+        row.className = 'list-row';
+        row.addEventListener('click', () => openEditEventModal(ev.id));
+        row.innerHTML = `
+          <div class="list-row-left">
+            <span class="badge">${escapeHtml(ev.startTime || '--:--')}</span>
+            <div>
+              <strong>${escapeHtml(ev.title)}</strong>
+              <div class="activity-subtitle">${escapeHtml(CATEGORY_LABELS[ev.category] || ev.category)} · ${escapeHtml(STATUS_LABELS[ev.status] || ev.status)}</div>
+            </div>
+          </div>
+          <div class="event-meta">
+            ${(ev.assignees || []).map((a) => `<span class="assignee-chip">${escapeHtml(a)}</span>`).join('')}
+            <span class="badge badge-${escapeHtml(ev.priority)}">${escapeHtml(PRIORITY_LABELS[ev.priority] || ev.priority)}</span>
+          </div>
+        `;
+        group.appendChild(row);
+      });
+
+      wrapper.appendChild(group);
+    }
+
+    els.agendaContainer.innerHTML = '';
+    els.agendaContainer.appendChild(wrapper);
+  }
+
+  // --- Event Modal ---
+  function openNewEventModal(dateStr = toDateStr(new Date())) {
+    els.eventModalTitle.textContent = 'Nuevo evento';
+    els.eventMetaInfo.textContent = 'Se sincronizará al instante con todos los colaboradores';
+    els.eventId.value = '';
+    els.eventTitle.value = '';
+    els.eventDate.value = dateStr;
+    els.eventStartTime.value = '09:00';
+    els.eventEndTime.value = '10:00';
+    els.eventCategory.value = 'reunion';
+    els.eventPriority.value = 'media';
+    els.eventStatus.value = 'pendiente';
+    els.eventAssignees.value = '';
+    els.eventDescription.value = '';
+    state.editingChecklist = [];
+    renderModalChecklist();
+    els.deleteEventBtn.style.display = 'none';
+    els.concurrentEditorsBanner.style.display = 'none';
+
+    els.eventModal.classList.add('open');
+    els.eventTitle.focus();
+  }
+
+  function openEditEventModal(eventId) {
+    const ev = state.events.find((item) => item.id === eventId);
+    if (!ev) return;
+
+    els.eventModalTitle.textContent = 'Editar evento';
+    els.eventMetaInfo.textContent = `Última edición por ${ev.updatedBy || 'Sistema'} (${formatRelativeTime(ev.updatedAt)})`;
+    els.eventId.value = ev.id;
+    els.eventTitle.value = ev.title || '';
+    els.eventDate.value = ev.date || toDateStr(new Date());
+    els.eventStartTime.value = ev.startTime || '09:00';
+    els.eventEndTime.value = ev.endTime || '10:00';
+    els.eventCategory.value = ev.category || 'reunion';
+    els.eventPriority.value = ev.priority || 'media';
+    els.eventStatus.value = ev.status || 'pendiente';
+    els.eventAssignees.value = (ev.assignees || []).join(', ');
+    els.eventDescription.value = ev.description || '';
+    state.editingChecklist = (ev.checklist || []).map((c) => ({ ...c }));
+    renderModalChecklist();
+    els.deleteEventBtn.style.display = 'inline-flex';
+
+    wsSend({ type: 'editing_state', eventId: ev.id });
+    updateConcurrentEditorsBanner();
+
+    els.eventModal.classList.add('open');
+  }
+
+  function closeEventModal() {
+    els.eventModal.classList.remove('open');
+    wsSend({ type: 'editing_state', eventId: null });
+  }
+
+  function updateConcurrentEditorsBanner() {
+    const currentId = els.eventId.value;
+    if (!currentId || !els.eventModal.classList.contains('open')) {
+      els.concurrentEditorsBanner.style.display = 'none';
+      return;
+    }
+    const others = state.users.filter((u) => u.clientId !== state.clientId && u.editingEventId === currentId);
+    if (others.length > 0) {
+      const names = others.map((u) => u.userName).join(', ');
+      els.concurrentEditorsBanner.textContent = `👀 ${names} también está editando este evento ahora mismo.`;
+      els.concurrentEditorsBanner.style.display = 'block';
+    } else {
+      els.concurrentEditorsBanner.style.display = 'none';
+    }
+  }
+
+  function renderModalChecklist() {
+    els.modalChecklist.innerHTML = '';
+    state.editingChecklist.forEach((item, idx) => {
+      const li = document.createElement('li');
+      li.className = `checklist-item${item.done ? ' done' : ''}`;
+      li.innerHTML = `
+        <label>
+          <input type="checkbox" ${item.done ? 'checked' : ''} />
+          <span>${escapeHtml(item.text)}</span>
+        </label>
+        <button type="button" class="checklist-remove" title="Quitar">✕</button>
+      `;
+      li.querySelector('input').addEventListener('change', (e) => {
+        state.editingChecklist[idx].done = e.target.checked;
+        renderModalChecklist();
+      });
+      li.querySelector('.checklist-remove').addEventListener('click', () => {
+        state.editingChecklist.splice(idx, 1);
+        renderModalChecklist();
+      });
+      els.modalChecklist.appendChild(li);
+    });
+  }
+
+  function addChecklistItem() {
+    const text = els.newChecklistInput.value.trim();
+    if (!text) return;
+    state.editingChecklist.push({
+      id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+      text,
+      done: false
+    });
+    els.newChecklistInput.value = '';
+    renderModalChecklist();
+  }
+
+  // --- Profile Modal ---
+  function openProfileModal() {
+    els.profileNameInput.value = state.user.userName;
+    renderColorPicker(state.user.userColor);
+    els.profileModal.classList.add('open');
+  }
+
+  function renderColorPicker(selectedColor) {
+    els.colorPicker.innerHTML = '';
+    AVATAR_COLORS.forEach((color) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `color-swatch${color === selectedColor ? ' selected' : ''}`;
+      btn.style.background = color;
+      btn.addEventListener('click', () => renderColorPicker(color));
+      btn.dataset.color = color;
+      els.colorPicker.appendChild(btn);
+    });
+  }
+
+  // --- Event Listeners ---
+  els.newEventBtn.addEventListener('click', () => openNewEventModal());
+  els.closeEventModal.addEventListener('click', closeEventModal);
+  els.cancelEventBtn.addEventListener('click', closeEventModal);
+
+  els.addChecklistBtn.addEventListener('click', addChecklistItem);
+  els.newChecklistInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      addChecklistItem();
+    }
+  });
+
+  els.eventForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const id = els.eventId.value;
+    const assignees = els.eventAssignees.value
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const payload = {
+      title: els.eventTitle.value.trim(),
+      date: els.eventDate.value,
+      startTime: els.eventStartTime.value,
+      endTime: els.eventEndTime.value,
+      category: els.eventCategory.value,
+      priority: els.eventPriority.value,
+      status: els.eventStatus.value,
+      assignees,
+      description: els.eventDescription.value.trim(),
+      checklist: state.editingChecklist
+    };
+
+    if (id) {
+      wsSend({ type: 'update_event', event: { id, ...payload } });
+    } else {
+      wsSend({ type: 'create_event', event: payload });
+    }
+    closeEventModal();
+  });
+
+  els.deleteEventBtn.addEventListener('click', () => {
+    const id = els.eventId.value;
+    if (!id) return;
+    wsSend({ type: 'delete_event', eventId: id });
+    closeEventModal();
+  });
+
+  // Profile
+  els.profileBtn.addEventListener('click', openProfileModal);
+  els.closeProfileModal.addEventListener('click', () => els.profileModal.classList.remove('open'));
+  els.profileForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = els.profileNameInput.value.trim();
+    const selectedSwatch = els.colorPicker.querySelector('.color-swatch.selected');
+    const color = selectedSwatch ? selectedSwatch.dataset.color : state.user.userColor;
+    if (name) {
+      saveProfile(name, color);
+      renderProfileUI();
+      wsSend({ type: 'update_profile', userName: name, userColor: color });
+      els.profileModal.classList.remove('open');
+      showToast('Perfil actualizado');
+    }
+  });
+
+  // Room
+  els.roomBtn.addEventListener('click', () => {
+    els.roomNameInput.value = state.roomId;
+    els.roomModal.classList.add('open');
+  });
+  els.closeRoomModal.addEventListener('click', () => els.roomModal.classList.remove('open'));
+  els.roomForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const nextRoom = els.roomNameInput.value.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-');
+    if (!nextRoom) return;
+    state.roomId = nextRoom;
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', nextRoom);
+    window.history.replaceState({}, '', url);
+    wsSend({
+      type: 'join',
+      roomId: nextRoom,
+      userName: state.user.userName,
+      userColor: state.user.userColor
+    });
+    els.roomModal.classList.remove('open');
+    showToast(`Cambiaste a la sala "${nextRoom}"`);
+  });
+
+  // Share Modal
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Enlace copiado al portapapeles');
+    } catch {
+      showToast(`Copia este enlace: ${text}`);
+    }
+  }
+
+  function buildRoomUrl(baseOrigin) {
+    const u = new URL(baseOrigin);
+    u.searchParams.set('room', state.roomId);
+    return u.toString();
+  }
+
+  els.copyLinkBtn.addEventListener('click', async () => {
+    els.shareRoomName.textContent = state.roomId;
+    const isLocalHost = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
+    let serverInfo = { lanUrls: [], publicUrl: null };
+    try {
+      const res = await fetch('/api/server-info');
+      if (res.ok) serverInfo = await res.json();
+    } catch {
+      // ignore
+    }
+
+    const currentUrl = buildRoomUrl(window.location.origin);
+    const lanUrl = serverInfo.lanUrls && serverInfo.lanUrls[0] ? buildRoomUrl(serverInfo.lanUrls[0]) : null;
+    const publicUrl = !isLocalHost
+      ? currentUrl
+      : (serverInfo.publicUrl ? buildRoomUrl(serverInfo.publicUrl) : null);
+
+    const sections = [];
+
+    if (publicUrl) {
+      sections.push(`
+        <div class="share-section">
+          <div class="share-section-title">
+            <span>🌍 Enlace público (cualquier lugar)</span>
+            <span class="badge badge-baja">Listo</span>
+          </div>
+          <div class="share-url-row">
+            <input type="text" readonly value="${escapeHtml(publicUrl)}" />
+            <button type="button" class="btn-primary copy-share-btn" data-url="${escapeHtml(publicUrl)}">Copiar</button>
+          </div>
+        </div>
+      `);
+    } else {
+      sections.push(`
+        <div class="share-section">
+          <div class="share-section-title">
+            <span>🌍 Acceso desde otros lugares (Internet)</span>
+            <span class="badge badge-alta">Requiere túnel o nube</span>
+          </div>
+          <p class="share-warning">Estás ejecutando la agenda en tu equipo local (${escapeHtml(window.location.hostname)}). Un enlace local no funciona fuera de tu red.</p>
+          <p class="form-hint">Para que entren personas desde cualquier lugar ahora mismo, abre otra terminal y ejecuta:</p>
+          <code class="share-code">npx localtunnel --port ${serverInfo.port || 3000}</code>
+          <p class="form-hint">Luego comparte la URL <strong>https://...loca.lt/?room=${escapeHtml(state.roomId)}</strong> que te entregue, o despliega el proyecto en Render/Railway.</p>
+        </div>
+      `);
+    }
+
+    if (lanUrl) {
+      sections.push(`
+        <div class="share-section">
+          <div class="share-section-title">
+            <span>📶 Misma red Wi-Fi / Oficina</span>
+          </div>
+          <div class="share-url-row">
+            <input type="text" readonly value="${escapeHtml(lanUrl)}" />
+            <button type="button" class="btn-secondary copy-share-btn" data-url="${escapeHtml(lanUrl)}">Copiar</button>
+          </div>
+        </div>
+      `);
+    }
+
+    els.shareModalBody.innerHTML = sections.join('');
+    els.shareModalBody.querySelectorAll('.copy-share-btn').forEach((btn) => {
+      btn.addEventListener('click', () => copyText(btn.dataset.url));
+    });
+
+    els.shareModal.classList.add('open');
+  });
+
+  els.closeShareModal.addEventListener('click', () => els.shareModal.classList.remove('open'));
+
+  // Navigation & Views
+  els.todayBtn.addEventListener('click', () => {
+    state.anchorDate = new Date();
+    renderAgenda();
+  });
+
+  els.prevPeriodBtn.addEventListener('click', () => {
+    if (state.view === 'week') {
+      state.anchorDate.setDate(state.anchorDate.getDate() - 7);
+    } else if (state.view === 'month') {
+      state.anchorDate.setMonth(state.anchorDate.getMonth() - 1);
+    }
+    renderAgenda();
+  });
+
+  els.nextPeriodBtn.addEventListener('click', () => {
+    if (state.view === 'week') {
+      state.anchorDate.setDate(state.anchorDate.getDate() + 7);
+    } else if (state.view === 'month') {
+      state.anchorDate.setMonth(state.anchorDate.getMonth() + 1);
+    }
+    renderAgenda();
+  });
+
+  els.viewBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      els.viewBtns.forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.view = btn.dataset.view;
+      renderAgenda();
+    });
+  });
+
+  els.searchInput.addEventListener('input', (e) => {
+    state.search = e.target.value;
+    renderAgenda();
+  });
+
+  els.filterCategory.addEventListener('change', (e) => {
+    state.filterCategory = e.target.value;
+    renderAgenda();
+  });
+
+  els.filterStatus.addEventListener('change', (e) => {
+    state.filterStatus = e.target.value;
+    renderAgenda();
+  });
+
+  // Activity Drawer
+  els.toggleActivityBtn.addEventListener('click', () => {
+    els.activityPanel.classList.toggle('collapsed');
+  });
+  els.closeActivityBtn.addEventListener('click', () => {
+    els.activityPanel.classList.add('collapsed');
+  });
+
+  // Theme Toggle
+  els.themeToggleBtn.addEventListener('click', () => {
+    const current = document.documentElement.getAttribute('data-theme') || 'light';
+    applyTheme(current === 'light' ? 'dark' : 'light');
+  });
+
+  // Close modals on Escape or backdrop click
+  [els.eventModal, els.profileModal, els.roomModal, els.shareModal].forEach((modal) => {
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        if (modal === els.eventModal) closeEventModal();
+        else modal.classList.remove('open');
+      }
+    });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (els.eventModal.classList.contains('open')) closeEventModal();
+      els.profileModal.classList.remove('open');
+      els.roomModal.classList.remove('open');
+      els.shareModal.classList.remove('open');
+    }
+  });
+
+  // --- Init ---
+  async function bootstrap() {
+    initTheme();
+    renderProfileUI();
+    try {
+      const res = await fetch('/api/config');
+      if (res.ok) {
+        const cfg = await res.json();
+        if (cfg.supabaseUrl && cfg.supabaseAnonKey) {
+          await connectSupabase(cfg.supabaseUrl, cfg.supabaseAnonKey);
+          return;
+        }
+      }
+    } catch {
+      // fallback a WebSocket local
+    }
+    connectWS();
+  }
+
+  bootstrap();
+})();
