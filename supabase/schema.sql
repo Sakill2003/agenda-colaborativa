@@ -115,6 +115,7 @@ select
   'Sistema'
 from generate_series('2027-01-01'::date, '2027-12-31'::date, '1 day'::interval) as d
 where extract(dow from d) in (2, 4)
+  and to_char(d, 'YYYY-MM-DD') not in ('2027-03-25', '2027-07-20')
   and not exists (
     select 1 from public.agenda_events e
     where e.room_id = 'general'

@@ -838,6 +838,7 @@
     const q = state.search.trim().toLowerCase();
     return state.events
       .filter((ev) => {
+        if (getHolidayName(ev.date)) return false;
         if (state.filterCategory !== 'all' && ev.category !== state.filterCategory) return false;
         if (state.filterStatus !== 'all' && ev.status !== state.filterStatus) return false;
         if (q) {
