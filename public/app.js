@@ -1839,7 +1839,7 @@
             colStart = norms.findIndex((h) => h === 'hora' || h.includes('hora inicio') || h === 'inicio');
             colEnd = norms.findIndex((h) => h.includes('hora fin') || h === 'fin');
             colCat = norms.findIndex((h) => h.includes('categoria') || h.includes('tipo'));
-            colResp = norms.findIndex((h) => h.includes('responsable') || h.includes('encargado') || h.includes('asignado') || h.includes('comisionado'));
+            colResp = norms.findIndex((h) => h === 'area' || h.includes('responsable') || h.includes('encargado') || h.includes('asignado') || h.includes('comisionado') || h.includes('dependencia'));
             colDesc = norms.findIndex((h) => h.includes('observacion') || h.includes('nota') || h.includes('detalle'));
             break;
           }
@@ -1889,13 +1889,19 @@
           }
 
           if (!dateStr || !titleStr) continue;
+          if (['tema', 'actividad', 'asunto'].includes(normHeader(titleStr))) continue;
           if (getHolidayName(dateStr)) {
             skippedHolidays += 1;
             continue;
           }
 
+          const obsText = colDesc !== -1 ? String(row[colDesc] ?? '').trim() : '';
+          const fullDesc = titleStr.length > 140
+            ? (obsText ? `${titleStr}\n\nObservación: ${obsText}` : titleStr)
+            : obsText;
+
           parsedImportRows.push({
-            title: titleStr.slice(0, 140),
+            title: titleStr.length > 140 ? titleStr.slice(0, 137) + '...' : titleStr,
             date: dateStr,
             startTime: colStart !== -1 && row[colStart] ? String(row[colStart]).slice(0, 5) : '09:00',
             endTime: colEnd !== -1 && row[colEnd] ? String(row[colEnd]).slice(0, 5) : '10:00',
@@ -1906,7 +1912,7 @@
             assignees: colResp !== -1 && row[colResp]
               ? String(row[colResp]).split(',').map((s) => s.trim()).filter(Boolean)
               : [],
-            description: colDesc !== -1 ? String(row[colDesc] ?? '').trim() : '',
+            description: fullDesc,
             checklist: []
           });
         }
