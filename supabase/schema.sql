@@ -77,6 +77,23 @@ create policy "Acceso colaborativo actividad"
   using (true)
   with check (true);
 
+-- 5. Tabla de salas privadas (opcional por sala)
+create table if not exists public.agenda_rooms (
+  room_id text primary key,
+  is_private boolean not null default false,
+  pass_code text not null default '',
+  created_at timestamptz not null default now()
+);
+
+alter table public.agenda_rooms enable row level security;
+
+drop policy if exists "Acceso salas" on public.agenda_rooms;
+create policy "Acceso salas"
+  on public.agenda_rooms
+  for all
+  using (true)
+  with check (true);
+
 -- 5. Evento inicial de ejemplo en la sala 'general'
 insert into public.agenda_events (room_id, title, description, date, start_time, end_time, category, priority, status, assignees, created_by, updated_by)
 values (

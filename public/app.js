@@ -91,6 +91,7 @@
     themeToggleBtn: document.getElementById('themeToggleBtn'),
     themeIconSun: document.getElementById('themeIconSun'),
     themeIconMoon: document.getElementById('themeIconMoon'),
+    importExcelBtn: document.getElementById('importExcelBtn'),
     newEventBtn: document.getElementById('newEventBtn'),
     todayBtn: document.getElementById('todayBtn'),
     prevPeriodBtn: document.getElementById('prevPeriodBtn'),
@@ -100,6 +101,7 @@
     filterStatus: document.getElementById('filterStatus'),
     viewBtns: document.querySelectorAll('.view-btn'),
     agendaContainer: document.getElementById('agendaContainer'),
+    roomProgressBar: document.getElementById('roomProgressBar'),
     financialAlarmBanner: document.getElementById('financialAlarmBanner'),
     dateHolidayWarning: document.getElementById('dateHolidayWarning'),
 
@@ -139,6 +141,28 @@
     closeRoomModal: document.getElementById('closeRoomModal'),
     roomForm: document.getElementById('roomForm'),
     roomNameInput: document.getElementById('roomNameInput'),
+    roomPrivateCheck: document.getElementById('roomPrivateCheck'),
+    roomPassGroup: document.getElementById('roomPassGroup'),
+    roomPassInput: document.getElementById('roomPassInput'),
+
+    // Import Excel modal
+    importModal: document.getElementById('importModal'),
+    closeImportModal: document.getElementById('closeImportModal'),
+    cancelImportBtn: document.getElementById('cancelImportBtn'),
+    importRoomLabel: document.getElementById('importRoomLabel'),
+    excelFileInput: document.getElementById('excelFileInput'),
+    importPreviewBox: document.getElementById('importPreviewBox'),
+    importSummary: document.getElementById('importSummary'),
+    importPreviewBody: document.getElementById('importPreviewBody'),
+    confirmImportBtn: document.getElementById('confirmImportBtn'),
+
+    // Unlock room modal
+    unlockRoomModal: document.getElementById('unlockRoomModal'),
+    unlockRoomName: document.getElementById('unlockRoomName'),
+    unlockRoomForm: document.getElementById('unlockRoomForm'),
+    unlockPassInput: document.getElementById('unlockPassInput'),
+    unlockError: document.getElementById('unlockError'),
+    backToGeneralBtn: document.getElementById('backToGeneralBtn'),
 
     // Share modal
     shareModal: document.getElementById('shareModal'),
@@ -514,10 +538,40 @@
     await joinSupabaseRoom(state.roomId);
   }
 
+  let pendingUnlockResolve = null;
+
+  async function ensureRoomAccess(roomId) {
+    if (!state.supabase || roomId === 'general') return true;
+    try {
+      const { data, error } = await state.supabase
+        .from('agenda_rooms')
+        .select('is_private, pass_code')
+        .eq('room_id', roomId)
+        .maybeSingle();
+      if (error || !data || !data.is_private) return true;
+      const cached = sessionStorage.getItem(`unlocked_room_${roomId}`);
+      if (cached && cached === data.pass_code) return true;
+
+      return await new Promise((resolve) => {
+        pendingUnlockResolve = { resolve, expectedPass: data.pass_code, roomId };
+        els.unlockRoomName.textContent = roomId;
+        els.unlockPassInput.value = '';
+        els.unlockError.style.display = 'none';
+        els.unlockRoomModal.classList.add('open');
+        els.unlockPassInput.focus();
+      });
+    } catch {
+      return true;
+    }
+  }
+
   async function joinSupabaseRoom(roomId) {
     state.roomId = roomId;
     els.roomNameDisplay.textContent = roomId;
     setConnectionStatus('connecting');
+
+    const allowed = await ensureRoomAccess(roomId);
+    if (!allowed) return;
 
     if (state.sbChannel) {
       await state.supabase.removeChannel(state.sbChannel);
@@ -906,7 +960,42 @@
     });
   }
 
+  function renderProgressBar() {
+    const validEvents = state.events.filter((ev) => !getHolidayName(ev.date));
+    if (validEvents.length === 0) {
+      els.roomProgressBar.style.display = 'none';
+      els.roomProgressBar.innerHTML = '';
+      return;
+    }
+    const done = validEvents.filter((ev) => ev.status === 'completado').length;
+    const pending = validEvents.length - done;
+    const pct = Math.round((done / validEvents.length) * 100);
+
+    els.roomProgressBar.style.display = 'flex';
+    els.roomProgressBar.innerHTML = `
+      <div class="progress-left">
+        <strong>Progreso (${escapeHtml(state.roomId)}):</strong>
+        <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+        <span>${pct}% (${done}/${validEvents.length})</span>
+      </div>
+      <div class="progress-actions">
+        <button type="button" class="progress-chip${state.filterStatus === 'all' ? ' active' : ''}" data-pstatus="all">Todas (${validEvents.length})</button>
+        <button type="button" class="progress-chip${state.filterStatus === 'completado' ? ' active' : ''}" data-pstatus="completado">✅ Hechas (${done})</button>
+        <button type="button" class="progress-chip${state.filterStatus === 'pendiente' ? ' active' : ''}" data-pstatus="pendiente">⏳ Faltan (${pending})</button>
+      </div>
+    `;
+
+    els.roomProgressBar.querySelectorAll('.progress-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.filterStatus = btn.dataset.pstatus;
+        els.filterStatus.value = state.filterStatus;
+        renderAgenda();
+      });
+    });
+  }
+
   function renderAgenda() {
+    renderProgressBar();
     renderFinancialAlarms();
     const filtered = getFilteredEvents();
     if (state.view === 'week') {
@@ -1124,9 +1213,10 @@
       const dayEvents = events.filter((ev) => ev.date === dateStr);
       dayEvents.slice(0, 3).forEach((ev) => {
         const pill = document.createElement('div');
-        pill.className = 'month-pill';
+        const isDone = ev.status === 'completado';
+        pill.className = 'month-pill' + (isDone ? ' is-done' : '');
         pill.dataset.category = ev.category;
-        pill.textContent = `${ev.startTime ? ev.startTime + ' ' : ''}${ev.title}`;
+        pill.textContent = `${isDone ? '✓ ' : ''}${ev.startTime ? ev.startTime + ' ' : ''}${ev.title}`;
         pill.addEventListener('click', (e) => {
           e.stopPropagation();
           openEditEventModal(ev.id);
@@ -1183,9 +1273,12 @@
         row.addEventListener('click', () => openEditEventModal(ev.id));
         row.innerHTML = `
           <div class="list-row-left">
+            <button type="button" class="status-toggle ${ev.status === 'completado' ? 'done' : ev.status === 'en_progreso' ? 'in-progress' : ''}" title="Marcar como hecha o pendiente">
+              ${ev.status === 'completado' ? '✓' : ev.status === 'en_progreso' ? '•' : ''}
+            </button>
             <span class="badge">${escapeHtml(ev.startTime || '--:--')}</span>
             <div>
-              <strong>${escapeHtml(ev.title)}</strong>
+              <strong style="${ev.status === 'completado' ? 'text-decoration:line-through;opacity:0.65' : ''}">${escapeHtml(ev.title)}</strong>
               <div class="activity-subtitle">${escapeHtml(CATEGORY_LABELS[ev.category] || ev.category)} · ${escapeHtml(STATUS_LABELS[ev.status] || ev.status)}</div>
             </div>
           </div>
@@ -1194,6 +1287,11 @@
             <span class="badge badge-${escapeHtml(ev.priority)}">${escapeHtml(PRIORITY_LABELS[ev.priority] || ev.priority)}</span>
           </div>
         `;
+        row.querySelector('.status-toggle').addEventListener('click', (e) => {
+          e.stopPropagation();
+          const nextStatus = ev.status === 'completado' ? 'pendiente' : 'completado';
+          wsSend({ type: 'update_event', event: { id: ev.id, status: nextStatus } });
+        });
         group.appendChild(row);
       });
 
@@ -1458,25 +1556,260 @@
   // Room
   els.roomBtn.addEventListener('click', () => {
     els.roomNameInput.value = state.roomId;
+    els.roomPrivateCheck.checked = false;
+    els.roomPassGroup.style.display = 'none';
+    els.roomPassInput.value = '';
     els.roomModal.classList.add('open');
   });
+  els.roomPrivateCheck.addEventListener('change', () => {
+    els.roomPassGroup.style.display = els.roomPrivateCheck.checked ? 'flex' : 'none';
+  });
   els.closeRoomModal.addEventListener('click', () => els.roomModal.classList.remove('open'));
-  els.roomForm.addEventListener('submit', (e) => {
+  els.roomForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const nextRoom = els.roomNameInput.value.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-');
     if (!nextRoom) return;
+    const isPrivate = els.roomPrivateCheck.checked;
+    const passCode = els.roomPassInput.value.trim();
+
+    if (isPrivate && !passCode) {
+      showToast('Escribe una clave para la sala privada');
+      els.roomPassInput.focus();
+      return;
+    }
+
+    if (isPrivate && state.mode === 'supabase' && state.supabase) {
+      await state.supabase.from('agenda_rooms').upsert({
+        room_id: nextRoom,
+        is_private: true,
+        pass_code: passCode
+      });
+      sessionStorage.setItem(`unlocked_room_${nextRoom}`, passCode);
+    }
+
     state.roomId = nextRoom;
     const url = new URL(window.location.href);
     url.searchParams.set('room', nextRoom);
     window.history.replaceState({}, '', url);
+    els.roomModal.classList.remove('open');
     wsSend({
       type: 'join',
       roomId: nextRoom,
       userName: state.user.userName,
       userColor: state.user.userColor
     });
-    els.roomModal.classList.remove('open');
-    showToast(`Cambiaste a la sala "${nextRoom}"`);
+    showToast(`Entraste a la sala "${nextRoom}"`);
+  });
+
+  // Unlock Private Room
+  els.unlockRoomForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!pendingUnlockResolve) return;
+    const typed = els.unlockPassInput.value.trim();
+    if (typed === pendingUnlockResolve.expectedPass) {
+      sessionStorage.setItem(`unlocked_room_${pendingUnlockResolve.roomId}`, typed);
+      els.unlockRoomModal.classList.remove('open');
+      const { resolve } = pendingUnlockResolve;
+      pendingUnlockResolve = null;
+      resolve(true);
+    } else {
+      els.unlockError.style.display = 'block';
+    }
+  });
+
+  els.backToGeneralBtn.addEventListener('click', () => {
+    els.unlockRoomModal.classList.remove('open');
+    if (pendingUnlockResolve) {
+      const { resolve } = pendingUnlockResolve;
+      pendingUnlockResolve = null;
+      resolve(false);
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', 'general');
+    window.history.replaceState({}, '', url);
+    joinSupabaseRoom('general');
+  });
+
+  // --- Importar Excel / CSV ---
+  let parsedImportRows = [];
+
+  function loadXlsxSdk() {
+    if (window.XLSX) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+      s.onload = resolve;
+      s.onerror = () => reject(new Error('No se pudo cargar el lector de Excel'));
+      document.head.appendChild(s);
+    });
+  }
+
+  function normHeader(str) {
+    return String(str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim();
+  }
+
+  function parseExcelDate(val) {
+    if (val === null || val === undefined || val === '') return null;
+    if (typeof val === 'number' && window.XLSX && window.XLSX.SSF) {
+      const d = window.XLSX.SSF.parse_date_code(val);
+      if (d && d.y && d.m && d.d) {
+        return `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
+      }
+    }
+    if (val instanceof Date && !isNaN(val.getTime())) {
+      return toDateStr(val);
+    }
+    const s = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+    if (dmy) {
+      const day = dmy[1].padStart(2, '0');
+      const mon = dmy[2].padStart(2, '0');
+      const yr = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
+      return `${yr}-${mon}-${day}`;
+    }
+    return null;
+  }
+
+  function parseExcelStatus(val) {
+    const s = normHeader(val);
+    if (['hecho', 'hecha', 'completado', 'completada', 'listo', 'lista', 'si', 'done', 'ok', '1', 'true'].includes(s)) {
+      return 'completado';
+    }
+    if (['en progreso', 'en_progreso', 'proceso'].includes(s)) return 'en_progreso';
+    return 'pendiente';
+  }
+
+  function parseExcelCategory(val) {
+    const s = normHeader(val);
+    if (s.includes('viaje')) return 'viaje';
+    if (s.includes('sala')) return 'sala_plena';
+    if (s.includes('finan')) return 'gestion_financiera';
+    return 'reunion';
+  }
+
+  els.importExcelBtn.addEventListener('click', () => {
+    parsedImportRows = [];
+    els.importRoomLabel.textContent = state.roomId;
+    els.excelFileInput.value = '';
+    els.importPreviewBox.style.display = 'none';
+    els.confirmImportBtn.disabled = true;
+    els.importModal.classList.add('open');
+  });
+
+  els.closeImportModal.addEventListener('click', () => els.importModal.classList.remove('open'));
+  els.cancelImportBtn.addEventListener('click', () => els.importModal.classList.remove('open'));
+
+  els.excelFileInput.addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      await loadXlsxSdk();
+      const buf = await file.arrayBuffer();
+      const wb = window.XLSX.read(buf, { type: 'array', cellDates: true });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rawRows = window.XLSX.utils.sheet_to_json(sheet, { defval: '' });
+
+      parsedImportRows = [];
+      let skippedHolidays = 0;
+
+      for (const row of rawRows) {
+        const mapped = {};
+        for (const [k, v] of Object.entries(row)) {
+          mapped[normHeader(k)] = v;
+        }
+        const dateVal = mapped.fecha ?? mapped.date ?? mapped.dia ?? mapped.vencimiento ?? Object.values(row)[0];
+        const titleVal = mapped.actividad ?? mapped.titulo ?? mapped.tarea ?? mapped.nombre ?? mapped.evento ?? mapped.descripcion ?? Object.values(row)[1];
+        const dateStr = parseExcelDate(dateVal);
+        const titleStr = String(titleVal || '').trim();
+        if (!dateStr || !titleStr) continue;
+        if (getHolidayName(dateStr)) {
+          skippedHolidays += 1;
+          continue;
+        }
+        parsedImportRows.push({
+          title: titleStr.slice(0, 140),
+          date: dateStr,
+          startTime: String(mapped.hora || mapped['hora inicio'] || mapped.inicio || '09:00').slice(0, 5) || '09:00',
+          endTime: String(mapped['hora fin'] || mapped.fin || '10:00').slice(0, 5) || '10:00',
+          category: parseExcelCategory(mapped.categoria || ''),
+          priority: 'media',
+          status: parseExcelStatus(mapped.estado ?? mapped.hecho ?? mapped.completado ?? ''),
+          modality: 'presencial',
+          assignees: mapped.responsable ? String(mapped.responsable).split(',').map((s) => s.trim()).filter(Boolean) : [],
+          description: String(mapped.notas || mapped.observacion || mapped.descripcion || '').trim(),
+          checklist: []
+        });
+      }
+
+      if (parsedImportRows.length === 0) {
+        showToast('No se encontraron filas con Fecha y Actividad válidas');
+        els.importPreviewBox.style.display = 'none';
+        els.confirmImportBtn.disabled = true;
+        return;
+      }
+
+      els.importSummary.textContent = `${parsedImportRows.length} actividad(es) listas para importar` + (skippedHolidays ? ` (${skippedHolidays} omitida(s) por caer en festivo)` : '');
+      els.importPreviewBody.innerHTML = parsedImportRows.slice(0, 50).map((r) => `
+        <tr>
+          <td>${escapeHtml(r.date)}</td>
+          <td>${escapeHtml(r.title)}</td>
+          <td>${r.status === 'completado' ? '✅ Hecha' : '⏳ Falta'}</td>
+        </tr>
+      `).join('');
+      els.importPreviewBox.style.display = 'block';
+      els.confirmImportBtn.disabled = false;
+    } catch (err) {
+      showToast('Error leyendo el archivo: ' + err.message);
+    }
+  });
+
+  els.confirmImportBtn.addEventListener('click', async () => {
+    if (!parsedImportRows.length) return;
+    els.confirmImportBtn.disabled = true;
+    els.confirmImportBtn.textContent = 'Importando...';
+
+    if (state.mode === 'supabase' && state.supabase) {
+      const dbRows = parsedImportRows.map((ev) => ({
+        room_id: state.roomId,
+        title: ev.title,
+        description: ev.description,
+        date: ev.date,
+        start_time: ev.startTime,
+        end_time: ev.endTime,
+        category: ev.category,
+        priority: ev.priority,
+        status: ev.status,
+        modality: ev.modality,
+        assignees: ev.assignees,
+        checklist: ev.checklist,
+        created_by: state.user.userName,
+        updated_by: state.user.userName,
+        updated_at: new Date().toISOString(),
+        version: 1
+      }));
+      const { data, error } = await state.supabase.from('agenda_events').insert(dbRows).select();
+      if (!error && data) {
+        data.map(mapRowToEvent).forEach((ev) => {
+          if (!state.events.some((x) => x.id === ev.id)) state.events.push(ev);
+        });
+        await sbLogActivity(`importó ${data.length} actividades desde Excel`, state.roomId);
+        renderAgenda();
+        showToast(`✅ ${data.length} actividades importadas`);
+      } else {
+        showToast('Error al importar a Supabase');
+      }
+    } else {
+      parsedImportRows.forEach((ev) => wsSend({ type: 'create_event', event: ev }));
+      showToast(`✅ ${parsedImportRows.length} actividades importadas`);
+    }
+
+    els.confirmImportBtn.textContent = 'Importar actividades';
+    els.importModal.classList.remove('open');
   });
 
   // Share Modal
@@ -1646,7 +1979,7 @@
   });
 
   // Close modals on Escape or backdrop click
-  [els.eventModal, els.profileModal, els.roomModal, els.shareModal].forEach((modal) => {
+  [els.eventModal, els.profileModal, els.roomModal, els.shareModal, els.importModal].forEach((modal) => {
     modal.addEventListener('click', (e) => {
       if (e.target === modal) {
         if (modal === els.eventModal) closeEventModal();
@@ -1661,6 +1994,7 @@
       els.profileModal.classList.remove('open');
       els.roomModal.classList.remove('open');
       els.shareModal.classList.remove('open');
+      els.importModal.classList.remove('open');
     }
   });
 
