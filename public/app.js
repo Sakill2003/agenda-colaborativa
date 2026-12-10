@@ -1822,25 +1822,27 @@
         let colResp = -1;
         let colDesc = -1;
 
-        // Buscar fila de encabezados dentro de las primeras 15 filas
+        // Buscar fila de encabezados dentro de las primeras 15 filas (priorizar fila que tenga Fecha y Tema/Actividad)
         for (let r = 0; r < Math.min(15, matrix.length); r++) {
           const row = matrix[r] || [];
           const norms = row.map(normHeader);
-          const dIdx = norms.findIndex((h) => h === 'fecha' || h === 'date' || h === 'dia' || h.includes('fecha'));
-          const tIdx = norms.findIndex((h) =>
-            h.includes('actividad') || h.includes('tema') || h.includes('asunto') ||
-            h.includes('titulo') || h.includes('tarea') || h.includes('evento') || h.includes('descripcion')
+          const dIdx = norms.findIndex((h) => h.length <= 30 && (h === 'fecha' || h === 'date' || h === 'dia' || h.includes('fecha')));
+          const tIdx = norms.findIndex((h, idx) =>
+            idx !== dIdx && h.length <= 30 && (
+              h.includes('actividad') || h.includes('tema') || h.includes('asunto') ||
+              h.includes('titulo') || h.includes('tarea') || h.includes('evento') || h.includes('descripcion')
+            )
           );
-          if (dIdx !== -1 || tIdx !== -1) {
+          if (dIdx !== -1 && tIdx !== -1) {
             headerRowIdx = r;
             colDate = dIdx;
             colTitle = tIdx;
-            colStatus = norms.findIndex((h) => h.includes('estado') || h.includes('hecho') || h.includes('completad') || h.includes('cumpl'));
-            colStart = norms.findIndex((h) => h === 'hora' || h.includes('hora inicio') || h === 'inicio');
-            colEnd = norms.findIndex((h) => h.includes('hora fin') || h === 'fin');
-            colCat = norms.findIndex((h) => h.includes('categoria') || h.includes('tipo'));
-            colResp = norms.findIndex((h) => h === 'area' || h.includes('responsable') || h.includes('encargado') || h.includes('asignado') || h.includes('comisionado') || h.includes('dependencia'));
-            colDesc = norms.findIndex((h) => h.includes('observacion') || h.includes('nota') || h.includes('detalle'));
+            colStatus = norms.findIndex((h) => h.length <= 30 && (h.includes('estado') || h.includes('hecho') || h.includes('completad') || h.includes('cumpl')));
+            colStart = norms.findIndex((h) => h.length <= 30 && (h === 'hora' || h.includes('hora inicio') || h === 'inicio'));
+            colEnd = norms.findIndex((h) => h.length <= 30 && (h.includes('hora fin') || h === 'fin'));
+            colCat = norms.findIndex((h) => h.length <= 30 && (h.includes('categoria') || h.includes('tipo')));
+            colResp = norms.findIndex((h) => h.length <= 30 && (h === 'area' || h.includes('responsable') || h.includes('encargado') || h.includes('asignado') || h.includes('comisionado') || h.includes('dependencia')));
+            colDesc = norms.findIndex((h) => h.length <= 30 && (h.includes('observacion') || h.includes('nota') || h.includes('detalle')));
             break;
           }
         }
