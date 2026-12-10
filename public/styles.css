@@ -1753,3 +1753,33 @@ button {
   position: sticky;
   top: 0;
 }
+
+.existing-rooms-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.room-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.room-chip:hover {
+  border-color: var(--primary);
+}
+
+.room-chip.active {
+  background: var(--acc-soft);
+  border-color: var(--acc-soft-ln);
+  color: var(--dark);
+}

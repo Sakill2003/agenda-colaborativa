@@ -320,8 +320,12 @@
         </button>
       </div>
       <form id="roomForm" class="modal-form">
+        <div id="existingRoomsBox" class="form-group" style="display:none">
+          <label>Salas disponibles</label>
+          <div id="existingRoomsList" class="existing-rooms-list"></div>
+        </div>
         <div class="form-group">
-          <label for="roomNameInput">Nombre de la sala</label>
+          <label for="roomNameInput">Crear o entrar por nombre</label>
           <input id="roomNameInput" type="text" required maxlength="64" placeholder="Ej. organizador-actividades" />
           <small class="form-hint">Inicia en blanco. Todas las personas con el enlace y la clave podrán colaborar en tiempo real.</small>
         </div>

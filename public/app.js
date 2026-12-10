@@ -145,6 +145,8 @@
     roomPassGroup: document.getElementById('roomPassGroup'),
     roomPassInput: document.getElementById('roomPassInput'),
     backToGeneralRoomBtn: document.getElementById('backToGeneralRoomBtn'),
+    existingRoomsBox: document.getElementById('existingRoomsBox'),
+    existingRoomsList: document.getElementById('existingRoomsList'),
 
     // Unlock room modal
     unlockRoomModal: document.getElementById('unlockRoomModal'),
@@ -1561,12 +1563,59 @@
   });
 
   // Room
+  async function loadExistingRooms() {
+    const rooms = [{ room_id: 'general', is_private: false }];
+    if (state.mode === 'supabase' && state.supabase) {
+      try {
+        const { data } = await state.supabase
+          .from('agenda_rooms')
+          .select('room_id, is_private')
+          .order('created_at', { ascending: false });
+        if (Array.isArray(data)) {
+          data.forEach((r) => {
+            if (r.room_id && !rooms.some((x) => x.room_id === r.room_id)) {
+              rooms.push(r);
+            }
+          });
+        }
+      } catch {
+        // ignore
+      }
+    }
+    if (state.roomId && !rooms.some((x) => x.room_id === state.roomId)) {
+      rooms.push({ room_id: state.roomId, is_private: false });
+    }
+
+    els.existingRoomsBox.style.display = 'flex';
+    els.existingRoomsList.innerHTML = '';
+    rooms.forEach((r) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `room-chip${r.room_id === state.roomId ? ' active' : ''}`;
+      btn.textContent = `${r.is_private ? '🔒 ' : '🌐 '}${r.room_id}`;
+      btn.addEventListener('click', () => {
+        const url = new URL(window.location.href);
+        url.searchParams.set('room', r.room_id);
+        window.history.replaceState({}, '', url);
+        els.roomModal.classList.remove('open');
+        wsSend({
+          type: 'join',
+          roomId: r.room_id,
+          userName: state.user.userName,
+          userColor: state.user.userColor
+        });
+      });
+      els.existingRoomsList.appendChild(btn);
+    });
+  }
+
   els.roomBtn.addEventListener('click', () => {
     els.roomNameInput.value = '';
     els.roomPrivateCheck.checked = true;
     els.roomPassGroup.style.display = 'flex';
     els.roomPassInput.value = '';
     els.roomModal.classList.add('open');
+    loadExistingRooms();
     els.roomNameInput.focus();
   });
   els.roomPrivateCheck.addEventListener('change', () => {
@@ -1596,13 +1645,15 @@
       return;
     }
 
-    if (isPrivate && state.mode === 'supabase' && state.supabase) {
+    if (state.mode === 'supabase' && state.supabase) {
       await state.supabase.from('agenda_rooms').upsert({
         room_id: nextRoom,
-        is_private: true,
-        pass_code: passCode
+        is_private: isPrivate,
+        pass_code: isPrivate ? passCode : ''
       });
-      sessionStorage.setItem(`unlocked_room_${nextRoom}`, passCode);
+      if (isPrivate) {
+        sessionStorage.setItem(`unlocked_room_${nextRoom}`, passCode);
+      }
     }
 
     state.roomId = nextRoom;
