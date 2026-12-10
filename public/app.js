@@ -1646,11 +1646,15 @@
     }
 
     if (state.mode === 'supabase' && state.supabase) {
-      await state.supabase.from('agenda_rooms').upsert({
+      const { error } = await state.supabase.from('agenda_rooms').upsert({
         room_id: nextRoom,
         is_private: isPrivate,
         pass_code: isPrivate ? passCode : ''
       });
+      if (error) {
+        showToast('⚠️ Error guardando clave (verifica la tabla agenda_rooms en Supabase)');
+        return;
+      }
       if (isPrivate) {
         sessionStorage.setItem(`unlocked_room_${nextRoom}`, passCode);
       }
