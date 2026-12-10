@@ -40,7 +40,6 @@
     sbChannel: null,
     clientId: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
     roomId: initialRoom,
-    localOnly: urlParams.get('local') === '1',
     events: [],
     activity: [],
     users: [],
@@ -142,8 +141,18 @@
     closeRoomModal: document.getElementById('closeRoomModal'),
     roomForm: document.getElementById('roomForm'),
     roomNameInput: document.getElementById('roomNameInput'),
-    roomLocalOnlyCheck: document.getElementById('roomLocalOnlyCheck'),
+    roomPrivateCheck: document.getElementById('roomPrivateCheck'),
+    roomPassGroup: document.getElementById('roomPassGroup'),
+    roomPassInput: document.getElementById('roomPassInput'),
     backToGeneralRoomBtn: document.getElementById('backToGeneralRoomBtn'),
+
+    // Unlock room modal
+    unlockRoomModal: document.getElementById('unlockRoomModal'),
+    unlockRoomName: document.getElementById('unlockRoomName'),
+    unlockRoomForm: document.getElementById('unlockRoomForm'),
+    unlockPassInput: document.getElementById('unlockPassInput'),
+    unlockError: document.getElementById('unlockError'),
+    backToGeneralBtn: document.getElementById('backToGeneralBtn'),
 
     // Import Excel modal
     importModal: document.getElementById('importModal'),
@@ -466,109 +475,7 @@
     });
   }
 
-  function getLocalRoomStorageKey(roomId) {
-    return `agendasync_local_room_${roomId}`;
-  }
-
-  function saveLocalRoom() {
-    localStorage.setItem(getLocalRoomStorageKey(state.roomId), JSON.stringify({
-      events: state.events,
-      activity: state.activity.slice(0, 50)
-    }));
-  }
-
-  function joinLocalRoom(roomId) {
-    state.localOnly = true;
-    state.roomId = roomId;
-    els.roomNameDisplay.textContent = `${roomId} (local)`;
-    setConnectionStatus('live');
-    let saved = { events: [], activity: [] };
-    try {
-      const raw = localStorage.getItem(getLocalRoomStorageKey(roomId));
-      if (raw) saved = JSON.parse(raw);
-    } catch {
-      // ignore
-    }
-    state.events = Array.isArray(saved.events) ? saved.events : [];
-    state.activity = Array.isArray(saved.activity) ? saved.activity : [];
-    state.users = [{ clientId: state.clientId, userName: state.user.userName, userColor: state.user.userColor }];
-    renderAll();
-  }
-
-  function localRoomSend(payload) {
-    const now = new Date().toISOString();
-    const pushAct = (action, targetTitle) => {
-      state.activity.unshift({
-        id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
-        userName: state.user.userName,
-        userColor: state.user.userColor,
-        action,
-        targetTitle,
-        timestamp: now
-      });
-    };
-
-    switch (payload.type) {
-      case 'join':
-        joinLocalRoom(payload.roomId || state.roomId);
-        return;
-      case 'create_event': {
-        const ev = payload.event || {};
-        const created = {
-          id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random())),
-          title: ev.title || 'Sin título',
-          description: ev.description || '',
-          date: ev.date,
-          startTime: ev.startTime || '09:00',
-          endTime: ev.endTime || '10:00',
-          category: ev.category || 'reunion',
-          priority: ev.priority || 'media',
-          status: ev.status || 'pendiente',
-          modality: ev.modality || 'presencial',
-          assignees: ev.assignees || [],
-          checklist: ev.checklist || [],
-          createdBy: state.user.userName,
-          updatedBy: state.user.userName,
-          updatedAt: now,
-          version: 1
-        };
-        state.events.push(created);
-        pushAct('creó', created.title);
-        saveLocalRoom();
-        renderAgenda();
-        renderActivity();
-        return;
-      }
-      case 'update_event': {
-        const ev = payload.event || {};
-        const idx = state.events.findIndex((x) => x.id === ev.id);
-        if (idx === -1) return;
-        const prev = state.events[idx];
-        const updated = { ...prev, ...ev, updatedBy: state.user.userName, updatedAt: now, version: (prev.version || 1) + 1 };
-        state.events[idx] = updated;
-        pushAct(updated.status === 'completado' && prev.status !== 'completado' ? 'completó' : 'actualizó', updated.title);
-        saveLocalRoom();
-        renderAgenda();
-        renderActivity();
-        return;
-      }
-      case 'delete_event': {
-        const prev = state.events.find((x) => x.id === payload.eventId);
-        state.events = state.events.filter((x) => x.id !== payload.eventId);
-        if (prev) pushAct('eliminó', prev.title);
-        saveLocalRoom();
-        renderAgenda();
-        renderActivity();
-        return;
-      }
-    }
-  }
-
   function wsSend(payload) {
-    if (state.localOnly) {
-      localRoomSend(payload);
-      return;
-    }
     if (state.mode === 'supabase') {
       sbSend(payload);
       return;
@@ -632,11 +539,40 @@
     await joinSupabaseRoom(state.roomId);
   }
 
+  let pendingUnlockResolve = null;
+
+  async function ensureRoomAccess(roomId) {
+    if (!state.supabase || roomId === 'general') return true;
+    try {
+      const { data, error } = await state.supabase
+        .from('agenda_rooms')
+        .select('is_private, pass_code')
+        .eq('room_id', roomId)
+        .maybeSingle();
+      if (error || !data || !data.is_private) return true;
+      const cached = sessionStorage.getItem(`unlocked_room_${roomId}`);
+      if (cached && cached === data.pass_code) return true;
+
+      return await new Promise((resolve) => {
+        pendingUnlockResolve = { resolve, expectedPass: data.pass_code, roomId };
+        els.unlockRoomName.textContent = roomId;
+        els.unlockPassInput.value = '';
+        els.unlockError.style.display = 'none';
+        els.unlockRoomModal.classList.add('open');
+        els.unlockPassInput.focus();
+      });
+    } catch {
+      return true;
+    }
+  }
+
   async function joinSupabaseRoom(roomId) {
-    state.localOnly = false;
     state.roomId = roomId;
     els.roomNameDisplay.textContent = roomId;
     setConnectionStatus('connecting');
+
+    const allowed = await ensureRoomAccess(roomId);
+    if (!allowed) return;
 
     if (state.sbChannel) {
       await state.supabase.removeChannel(state.sbChannel);
@@ -1621,47 +1557,89 @@
   // Room
   els.roomBtn.addEventListener('click', () => {
     els.roomNameInput.value = '';
-    els.roomLocalOnlyCheck.checked = true;
+    els.roomPrivateCheck.checked = true;
+    els.roomPassGroup.style.display = 'flex';
+    els.roomPassInput.value = '';
     els.roomModal.classList.add('open');
     els.roomNameInput.focus();
   });
+  els.roomPrivateCheck.addEventListener('change', () => {
+    els.roomPassGroup.style.display = els.roomPrivateCheck.checked ? 'flex' : 'none';
+  });
   els.closeRoomModal.addEventListener('click', () => els.roomModal.classList.remove('open'));
 
-  function switchToRoom(nextRoom, isLocalOnly) {
-    state.localOnly = Boolean(isLocalOnly);
+  els.backToGeneralRoomBtn.addEventListener('click', () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', 'general');
+    window.history.replaceState({}, '', url);
+    els.roomModal.classList.remove('open');
+    wsSend({ type: 'join', roomId: 'general', userName: state.user.userName, userColor: state.user.userColor });
+    showToast('Volviste a la sala "general"');
+  });
+
+  els.roomForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const nextRoom = els.roomNameInput.value.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-');
+    if (!nextRoom) return;
+    const isPrivate = els.roomPrivateCheck.checked;
+    const passCode = els.roomPassInput.value.trim();
+
+    if (isPrivate && !passCode) {
+      showToast('Escribe una clave de acceso para la sala privada');
+      els.roomPassInput.focus();
+      return;
+    }
+
+    if (isPrivate && state.mode === 'supabase' && state.supabase) {
+      await state.supabase.from('agenda_rooms').upsert({
+        room_id: nextRoom,
+        is_private: true,
+        pass_code: passCode
+      });
+      sessionStorage.setItem(`unlocked_room_${nextRoom}`, passCode);
+    }
+
     state.roomId = nextRoom;
     const url = new URL(window.location.href);
     url.searchParams.set('room', nextRoom);
-    if (state.localOnly) url.searchParams.set('local', '1');
-    else url.searchParams.delete('local');
     window.history.replaceState({}, '', url);
     els.roomModal.classList.remove('open');
-
-    if (state.localOnly) {
-      joinLocalRoom(nextRoom);
-      showToast(`Sala personal "${nextRoom}" lista (solo en este dispositivo)`);
-    } else {
-      wsSend({
-        type: 'join',
-        roomId: nextRoom,
-        userName: state.user.userName,
-        userColor: state.user.userColor
-      });
-      showToast(`Entraste a la sala "${nextRoom}"`);
-    }
-  }
-
-  els.backToGeneralRoomBtn.addEventListener('click', () => {
-    switchToRoom('general', false);
+    wsSend({
+      type: 'join',
+      roomId: nextRoom,
+      userName: state.user.userName,
+      userColor: state.user.userColor
+    });
+    showToast(`Entraste a la sala "${nextRoom}"`);
   });
 
-  els.roomForm.addEventListener('submit', (e) => {
+  // Unlock Private Room
+  els.unlockRoomForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    let nextRoom = els.roomNameInput.value.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-');
-    if (!nextRoom) {
-      nextRoom = 'organizador-' + Math.random().toString(36).slice(2, 8);
+    if (!pendingUnlockResolve) return;
+    const typed = els.unlockPassInput.value.trim();
+    if (typed === pendingUnlockResolve.expectedPass) {
+      sessionStorage.setItem(`unlocked_room_${pendingUnlockResolve.roomId}`, typed);
+      els.unlockRoomModal.classList.remove('open');
+      const { resolve } = pendingUnlockResolve;
+      pendingUnlockResolve = null;
+      resolve(true);
+    } else {
+      els.unlockError.style.display = 'block';
     }
-    switchToRoom(nextRoom, els.roomLocalOnlyCheck.checked);
+  });
+
+  els.backToGeneralBtn.addEventListener('click', () => {
+    els.unlockRoomModal.classList.remove('open');
+    if (pendingUnlockResolve) {
+      const { resolve } = pendingUnlockResolve;
+      pendingUnlockResolve = null;
+      resolve(false);
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', 'general');
+    window.history.replaceState({}, '', url);
+    joinSupabaseRoom('general');
   });
 
   // --- Importar Excel / CSV ---
@@ -1807,7 +1785,7 @@
     els.confirmImportBtn.disabled = true;
     els.confirmImportBtn.textContent = 'Importando...';
 
-    if (!state.localOnly && state.mode === 'supabase' && state.supabase) {
+    if (state.mode === 'supabase' && state.supabase) {
       const dbRows = parsedImportRows.map((ev) => ({
         room_id: state.roomId,
         title: ev.title,
@@ -2041,24 +2019,12 @@
       if (res.ok) {
         const cfg = await res.json();
         if (cfg.supabaseUrl && cfg.supabaseAnonKey) {
-          state.mode = 'supabase';
-          setConnectionStatus('connecting');
-          await loadSupabaseSdk();
-          state.supabase = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
-          if (state.localOnly) {
-            joinLocalRoom(state.roomId);
-          } else {
-            await joinSupabaseRoom(state.roomId);
-          }
+          await connectSupabase(cfg.supabaseUrl, cfg.supabaseAnonKey);
           return;
         }
       }
     } catch {
       // fallback a WebSocket local
-    }
-    if (state.localOnly) {
-      joinLocalRoom(state.roomId);
-      return;
     }
     connectWS();
   }
