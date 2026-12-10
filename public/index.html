@@ -436,6 +436,28 @@
     </div>
   </div>
 
+  <!-- Day Preview Modal -->
+  <div id="dayPreviewModal" class="modal-backdrop" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <div>
+          <h2 id="dayPreviewTitle" style="text-transform:capitalize">Actividades del día</h2>
+          <p id="dayPreviewMeta" class="modal-meta"></p>
+        </div>
+        <button id="closeDayPreviewModal" class="btn-icon" aria-label="Cerrar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-form">
+        <ul id="dayPreviewList" class="day-preview-list"></ul>
+        <div class="modal-footer">
+          <button type="button" id="dayPreviewCloseBtn" class="btn-secondary">Cerrar</button>
+          <button type="button" id="dayPreviewAddBtn" class="btn-primary">+ Añadir actividad</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toastContainer" class="toast-container"></div>
 

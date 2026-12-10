@@ -44,6 +44,7 @@
     activity: [],
     users: [],
     editingEventId: null,
+    previewDateStr: null,
     view: 'month', // 'month' | 'week' | 'list'
     anchorDate: new Date(),
     search: '',
@@ -173,6 +174,15 @@
     closeShareModal: document.getElementById('closeShareModal'),
     shareRoomName: document.getElementById('shareRoomName'),
     shareModalBody: document.getElementById('shareModalBody'),
+
+    // Day preview modal
+    dayPreviewModal: document.getElementById('dayPreviewModal'),
+    dayPreviewTitle: document.getElementById('dayPreviewTitle'),
+    dayPreviewMeta: document.getElementById('dayPreviewMeta'),
+    dayPreviewList: document.getElementById('dayPreviewList'),
+    closeDayPreviewModal: document.getElementById('closeDayPreviewModal'),
+    dayPreviewCloseBtn: document.getElementById('dayPreviewCloseBtn'),
+    dayPreviewAddBtn: document.getElementById('dayPreviewAddBtn'),
 
     toastContainer: document.getElementById('toastContainer')
   };
@@ -1015,6 +1025,9 @@
     } else {
       renderListView(filtered);
     }
+    if (els.dayPreviewModal.classList.contains('open') && state.previewDateStr) {
+      renderDayPreviewList();
+    }
   }
 
   function renderWeekView(events) {
@@ -1210,7 +1223,7 @@
           showToast(`Festivo en Colombia (${holidayName}): día bloqueado para agendar`);
           return;
         }
-        openNewEventModal(dateStr);
+        openDayPreviewModal(dateStr);
       });
 
       const num = document.createElement('div');
@@ -1318,6 +1331,76 @@
     els.agendaContainer.innerHTML = '';
     els.agendaContainer.appendChild(wrapper);
   }
+
+  // --- Day Preview Modal ---
+  function openDayPreviewModal(dateStr) {
+    state.previewDateStr = dateStr;
+    const d = parseDateStr(dateStr);
+    els.dayPreviewTitle.textContent = d.toLocaleDateString('es-ES', {
+      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+    });
+    renderDayPreviewList();
+    els.dayPreviewModal.classList.add('open');
+  }
+
+  function renderDayPreviewList() {
+    const dateStr = state.previewDateStr;
+    if (!dateStr) return;
+    const dayEvents = getFilteredEvents().filter((ev) => ev.date === dateStr);
+    const doneCount = dayEvents.filter((ev) => ev.status === 'completado').length;
+    els.dayPreviewMeta.textContent = dayEvents.length
+      ? `${dayEvents.length} actividad(es) · ${doneCount} hecha(s) · ${dayEvents.length - doneCount} pendiente(s)`
+      : 'No hay actividades programadas para este día';
+
+    els.dayPreviewList.innerHTML = '';
+    if (dayEvents.length === 0) {
+      els.dayPreviewList.innerHTML = '<li class="activity-subtitle">Haz clic en "+ Añadir actividad" para crear una en esta fecha.</li>';
+      return;
+    }
+
+    dayEvents.forEach((ev) => {
+      const isDone = ev.status === 'completado';
+      const li = document.createElement('li');
+      li.className = `day-preview-item${isDone ? ' is-done' : ''}`;
+      const timePart = (state.roomId === 'general' && ev.startTime)
+        ? `${formatTimeRange12h(ev.startTime, ev.endTime)} · `
+        : '';
+      const areaPart = (ev.assignees && ev.assignees.length)
+        ? ` · ${ev.assignees.join(', ')}`
+        : '';
+
+      li.innerHTML = `
+        <div class="day-preview-left">
+          <button type="button" class="status-toggle ${isDone ? 'done' : ''}" title="Marcar como hecha o pendiente">
+            ${isDone ? '✓' : ''}
+          </button>
+          <div style="min-width:0;flex:1">
+            <div class="day-preview-title">${escapeHtml(ev.title)}</div>
+            <div class="day-preview-sub">${escapeHtml(timePart)}${escapeHtml(CATEGORY_LABELS[ev.category] || ev.category)}${escapeHtml(areaPart)}</div>
+          </div>
+        </div>
+        <button type="button" class="btn-secondary" style="padding:4px 10px;font-size:11.5px;">Editar</button>
+      `;
+
+      li.querySelector('.status-toggle').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const nextStatus = isDone ? 'pendiente' : 'completado';
+        wsSend({ type: 'update_event', event: { id: ev.id, status: nextStatus } });
+      });
+
+      li.querySelector('.btn-secondary').addEventListener('click', () => {
+        openEditEventModal(ev.id);
+      });
+
+      els.dayPreviewList.appendChild(li);
+    });
+  }
+
+  els.closeDayPreviewModal.addEventListener('click', () => els.dayPreviewModal.classList.remove('open'));
+  els.dayPreviewCloseBtn.addEventListener('click', () => els.dayPreviewModal.classList.remove('open'));
+  els.dayPreviewAddBtn.addEventListener('click', () => {
+    if (state.previewDateStr) openNewEventModal(state.previewDateStr);
+  });
 
   // --- Event Modal ---
   function updateDateHolidayWarning(dateStr) {
@@ -2174,7 +2257,7 @@
   });
 
   // Close modals on Escape or backdrop click
-  [els.eventModal, els.profileModal, els.roomModal, els.shareModal, els.importModal].forEach((modal) => {
+  [els.eventModal, els.profileModal, els.roomModal, els.shareModal, els.importModal, els.dayPreviewModal].forEach((modal) => {
     modal.addEventListener('click', (e) => {
       if (e.target === modal) {
         if (modal === els.eventModal) closeEventModal();
@@ -2190,6 +2273,7 @@
       els.roomModal.classList.remove('open');
       els.shareModal.classList.remove('open');
       els.importModal.classList.remove('open');
+      els.dayPreviewModal.classList.remove('open');
     }
   });
 
