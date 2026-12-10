@@ -1803,48 +1803,115 @@
       await loadXlsxSdk();
       const buf = await file.arrayBuffer();
       const wb = window.XLSX.read(buf, { type: 'array', cellDates: true });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const rawRows = window.XLSX.utils.sheet_to_json(sheet, { defval: '' });
 
       parsedImportRows = [];
       let skippedHolidays = 0;
-      let lastDateStr = null;
 
-      for (const row of rawRows) {
-        const mapped = {};
-        for (const [k, v] of Object.entries(row)) {
-          mapped[normHeader(k)] = v;
-        }
-        const dateVal = mapped.fecha ?? mapped.date ?? mapped.dia ?? mapped.vencimiento ?? Object.values(row)[0];
-        const titleVal = mapped.actividad ?? mapped.titulo ?? mapped.tarea ?? mapped.nombre ?? mapped.evento ?? mapped.descripcion ?? Object.values(row)[1];
+      for (const sheetName of wb.SheetNames) {
+        const sheet = wb.Sheets[sheetName];
+        const matrix = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+        if (!matrix || matrix.length === 0) continue;
 
-        let dateStr = parseExcelDate(dateVal, defaultYear);
-        if (dateStr) {
-          lastDateStr = dateStr;
-        } else if ((dateVal === '' || dateVal === null || dateVal === undefined) && lastDateStr) {
-          // Celdas combinadas en Excel heredan la fecha anterior
-          dateStr = lastDateStr;
+        let headerRowIdx = -1;
+        let colDate = -1;
+        let colTitle = -1;
+        let colStatus = -1;
+        let colStart = -1;
+        let colEnd = -1;
+        let colCat = -1;
+        let colResp = -1;
+        let colDesc = -1;
+
+        // Buscar fila de encabezados dentro de las primeras 15 filas
+        for (let r = 0; r < Math.min(15, matrix.length); r++) {
+          const row = matrix[r] || [];
+          const norms = row.map(normHeader);
+          const dIdx = norms.findIndex((h) => h === 'fecha' || h === 'date' || h === 'dia' || h.includes('fecha'));
+          const tIdx = norms.findIndex((h) =>
+            h.includes('actividad') || h.includes('tema') || h.includes('asunto') ||
+            h.includes('titulo') || h.includes('tarea') || h.includes('evento') || h.includes('descripcion')
+          );
+          if (dIdx !== -1 || tIdx !== -1) {
+            headerRowIdx = r;
+            colDate = dIdx;
+            colTitle = tIdx;
+            colStatus = norms.findIndex((h) => h.includes('estado') || h.includes('hecho') || h.includes('completad') || h.includes('cumpl'));
+            colStart = norms.findIndex((h) => h === 'hora' || h.includes('hora inicio') || h === 'inicio');
+            colEnd = norms.findIndex((h) => h.includes('hora fin') || h === 'fin');
+            colCat = norms.findIndex((h) => h.includes('categoria') || h.includes('tipo'));
+            colResp = norms.findIndex((h) => h.includes('responsable') || h.includes('encargado') || h.includes('asignado') || h.includes('comisionado'));
+            colDesc = norms.findIndex((h) => h.includes('observacion') || h.includes('nota') || h.includes('detalle'));
+            break;
+          }
         }
 
-        const titleStr = String(titleVal || '').trim();
-        if (!dateStr || !titleStr) continue;
-        if (getHolidayName(dateStr)) {
-          skippedHolidays += 1;
-          continue;
+        let lastDateStr = null;
+        const startRow = headerRowIdx !== -1 ? headerRowIdx + 1 : 0;
+
+        for (let r = startRow; r < matrix.length; r++) {
+          const row = matrix[r] || [];
+          if (row.every((c) => String(c ?? '').trim() === '')) continue;
+
+          // Detectar fecha en la columna de fecha o escaneando la fila
+          let dateStr = colDate !== -1 ? parseExcelDate(row[colDate], defaultYear) : null;
+          let detectedDateCol = colDate;
+
+          if (!dateStr) {
+            for (let c = 0; c < row.length; c++) {
+              if (c === colTitle) continue;
+              const candidate = parseExcelDate(row[c], defaultYear);
+              if (candidate) {
+                dateStr = candidate;
+                detectedDateCol = c;
+                break;
+              }
+            }
+          }
+
+          if (dateStr) {
+            lastDateStr = dateStr;
+          } else if (lastDateStr) {
+            dateStr = lastDateStr;
+          }
+
+          // Detectar título/actividad en la columna detectada o la celda de texto más representativa
+          let titleStr = colTitle !== -1 ? String(row[colTitle] ?? '').trim() : '';
+          if (!titleStr) {
+            let best = '';
+            for (let c = 0; c < row.length; c++) {
+              if (c === detectedDateCol || c === colStatus || c === colStart || c === colEnd) continue;
+              const txt = String(row[c] ?? '').trim();
+              if (!txt || /^\d{1,3}$/.test(txt)) continue;
+              if (parseExcelDate(txt, defaultYear)) continue;
+              if (txt.length > best.length) best = txt;
+            }
+            titleStr = best;
+          }
+
+          if (!dateStr || !titleStr) continue;
+          if (getHolidayName(dateStr)) {
+            skippedHolidays += 1;
+            continue;
+          }
+
+          parsedImportRows.push({
+            title: titleStr.slice(0, 140),
+            date: dateStr,
+            startTime: colStart !== -1 && row[colStart] ? String(row[colStart]).slice(0, 5) : '09:00',
+            endTime: colEnd !== -1 && row[colEnd] ? String(row[colEnd]).slice(0, 5) : '10:00',
+            category: colCat !== -1 ? parseExcelCategory(row[colCat]) : 'reunion',
+            priority: 'media',
+            status: colStatus !== -1 ? parseExcelStatus(row[colStatus]) : 'pendiente',
+            modality: 'presencial',
+            assignees: colResp !== -1 && row[colResp]
+              ? String(row[colResp]).split(',').map((s) => s.trim()).filter(Boolean)
+              : [],
+            description: colDesc !== -1 ? String(row[colDesc] ?? '').trim() : '',
+            checklist: []
+          });
         }
-        parsedImportRows.push({
-          title: titleStr.slice(0, 140),
-          date: dateStr,
-          startTime: String(mapped.hora || mapped['hora inicio'] || mapped.inicio || '09:00').slice(0, 5) || '09:00',
-          endTime: String(mapped['hora fin'] || mapped.fin || '10:00').slice(0, 5) || '10:00',
-          category: parseExcelCategory(mapped.categoria || ''),
-          priority: 'media',
-          status: parseExcelStatus(mapped.estado ?? mapped.hecho ?? mapped.completado ?? ''),
-          modality: 'presencial',
-          assignees: mapped.responsable ? String(mapped.responsable).split(',').map((s) => s.trim()).filter(Boolean) : [],
-          description: String(mapped.notas || mapped.observacion || mapped.descripcion || '').trim(),
-          checklist: []
-        });
+
+        if (parsedImportRows.length > 0) break;
       }
 
       if (parsedImportRows.length === 0) {
