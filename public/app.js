@@ -1058,10 +1058,12 @@
         const eventId = e.dataTransfer.getData('text/plain');
         const ev = state.events.find((item) => item.id === eventId);
         if (ev && ev.date !== dateStr) {
-          const conflict = findTimeConflict(dateStr, ev.startTime, ev.endTime, ev.id);
-          if (conflict) {
-            showToast(`Conflicto de horario con "${conflict.title}" (${formatTimeRange12h(conflict.startTime, conflict.endTime)})`);
-            return;
+          if (state.roomId === 'general') {
+            const conflict = findTimeConflict(dateStr, ev.startTime, ev.endTime, ev.id);
+            if (conflict) {
+              showToast(`Conflicto de horario con "${conflict.title}" (${formatTimeRange12h(conflict.startTime, conflict.endTime)})`);
+              return;
+            }
           }
           wsSend({ type: 'update_event', event: { id: ev.id, date: dateStr } });
         }
@@ -1125,9 +1127,11 @@
     const priorityKey = ev.priority || 'media';
     const priorityLabel = (PRIORITY_LABELS[priorityKey] || priorityKey).toUpperCase();
 
+    const timeText = formatTimeRange12h(ev.startTime, ev.endTime) || 'Sin horario fijo';
+
     card.innerHTML = `
       <div class="event-top">
-        <span class="event-time">${escapeHtml(formatTimeRange12h(ev.startTime, ev.endTime))}</span>
+        <span class="event-time">${escapeHtml(timeText)}</span>
         <span class="priority-pill priority-pill-${escapeHtml(priorityKey)}">${escapeHtml(priorityLabel)}</span>
       </div>
       <div class="event-title">${escapeHtml(ev.title)}</div>
@@ -1286,7 +1290,7 @@
             <button type="button" class="status-toggle ${ev.status === 'completado' ? 'done' : ev.status === 'en_progreso' ? 'in-progress' : ''}" title="Marcar como hecha o pendiente">
               ${ev.status === 'completado' ? '✓' : ev.status === 'en_progreso' ? '•' : ''}
             </button>
-            <span class="badge">${escapeHtml(ev.startTime || '--:--')}</span>
+            ${ev.startTime ? `<span class="badge">${escapeHtml(ev.startTime)}</span>` : ''}
             <div>
               <strong style="${ev.status === 'completado' ? 'text-decoration:line-through;opacity:0.65' : ''}">${escapeHtml(ev.title)}</strong>
               <div class="activity-subtitle">${escapeHtml(CATEGORY_LABELS[ev.category] || ev.category)} · ${escapeHtml(STATUS_LABELS[ev.status] || ev.status)}</div>
@@ -1325,19 +1329,25 @@
     return holidayName;
   }
 
+  function syncModalTimeVisibility() {
+    const showTimes = state.roomId === 'general';
+    els.eventStartTime.closest('.form-group').style.display = showTimes ? 'flex' : 'none';
+    els.eventEndTime.closest('.form-group').style.display = showTimes ? 'flex' : 'none';
+  }
+
   function openNewEventModal(dateStr = toDateStr(new Date())) {
     const holidayName = getHolidayName(dateStr);
     if (holidayName) {
       showToast(`Festivo en Colombia (${holidayName}): día bloqueado para agendar`);
     }
-    els.eventModalTitle.textContent = 'Nuevo evento';
+    syncModalTimeVisibility();
+    els.eventModalTitle.textContent = state.roomId === 'general' ? 'Nuevo evento' : 'Nueva actividad';
     els.eventMetaInfo.textContent = 'Se sincronizará al instante con todos los colaboradores';
     els.eventId.value = '';
     els.eventTitle.value = '';
     els.eventDate.value = dateStr;
-    updateDateHolidayWarning(dateStr);
-    els.eventStartTime.value = '09:00';
-    els.eventEndTime.value = '10:00';
+    els.eventStartTime.value = state.roomId === 'general' ? '09:00' : '';
+    els.eventEndTime.value = state.roomId === 'general' ? '10:00' : '';
     refreshModalDateTimeWarning();
     els.eventCategory.value = 'reunion';
     els.eventPriority.value = 'media';
@@ -1364,14 +1374,15 @@
       return;
     }
 
-    els.eventModalTitle.textContent = 'Editar evento';
+    syncModalTimeVisibility();
+    els.eventModalTitle.textContent = state.roomId === 'general' ? 'Editar evento' : 'Editar actividad';
     els.eventMetaInfo.textContent = `Última edición por ${ev.updatedBy || 'Sistema'} (${formatRelativeTime(ev.updatedAt)})`;
     els.eventId.value = ev.id;
     els.eventTitle.value = ev.title || '';
     els.eventDate.value = ev.date || toDateStr(new Date());
     updateDateHolidayWarning(els.eventDate.value);
-    els.eventStartTime.value = ev.startTime || '09:00';
-    els.eventEndTime.value = ev.endTime || '10:00';
+    els.eventStartTime.value = ev.startTime || '';
+    els.eventEndTime.value = ev.endTime || '';
     els.eventCategory.value = ev.category || 'reunion';
     els.eventPriority.value = ev.priority || 'media';
     els.eventStatus.value = ev.status || 'pendiente';
@@ -1483,6 +1494,8 @@
     const holidayName = updateDateHolidayWarning(dateVal);
     if (holidayName) return true;
 
+    if (state.roomId !== 'general') return false;
+
     const startVal = els.eventStartTime.value;
     const endVal = els.eventEndTime.value;
     if (startVal && endVal && timeToMinutes(endVal) <= timeToMinutes(startVal)) {
@@ -1520,8 +1533,8 @@
     const payload = {
       title: els.eventTitle.value.trim(),
       date: els.eventDate.value,
-      startTime: els.eventStartTime.value,
-      endTime: els.eventEndTime.value,
+      startTime: state.roomId === 'general' ? els.eventStartTime.value : '',
+      endTime: state.roomId === 'general' ? els.eventEndTime.value : '',
       category: els.eventCategory.value,
       priority: els.eventPriority.value,
       status: els.eventStatus.value,
@@ -1905,8 +1918,8 @@
           parsedImportRows.push({
             title: titleStr.length > 140 ? titleStr.slice(0, 137) + '...' : titleStr,
             date: dateStr,
-            startTime: colStart !== -1 && row[colStart] ? String(row[colStart]).slice(0, 5) : '09:00',
-            endTime: colEnd !== -1 && row[colEnd] ? String(row[colEnd]).slice(0, 5) : '10:00',
+            startTime: colStart !== -1 && row[colStart] ? String(row[colStart]).slice(0, 5) : '',
+            endTime: colEnd !== -1 && row[colEnd] ? String(row[colEnd]).slice(0, 5) : '',
             category: colCat !== -1 ? parseExcelCategory(row[colCat]) : 'reunion',
             priority: 'media',
             status: colStatus !== -1 ? parseExcelStatus(row[colStatus]) : 'pendiente',
