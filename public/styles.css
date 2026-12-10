@@ -751,7 +751,7 @@ button {
 /* Month View */
 .month-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   background: var(--border);
   gap: 1px;
   border: 1px solid var(--border);
@@ -772,6 +772,8 @@ button {
 .month-cell {
   background: var(--surface);
   min-height: 115px;
+  min-width: 0;
+  overflow: hidden;
   padding: 6px;
   display: flex;
   flex-direction: column;
