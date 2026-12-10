@@ -1127,7 +1127,9 @@
     const priorityKey = ev.priority || 'media';
     const priorityLabel = (PRIORITY_LABELS[priorityKey] || priorityKey).toUpperCase();
 
-    const timeText = formatTimeRange12h(ev.startTime, ev.endTime) || 'Sin horario fijo';
+    const timeText = state.roomId === 'general'
+      ? (formatTimeRange12h(ev.startTime, ev.endTime) || 'Sin horario fijo')
+      : 'Actividad';
 
     card.innerHTML = `
       <div class="event-top">
@@ -1230,7 +1232,8 @@
         const isDone = ev.status === 'completado';
         pill.className = 'month-pill' + (isDone ? ' is-done' : '');
         pill.dataset.category = ev.category;
-        pill.textContent = `${isDone ? '✓ ' : ''}${ev.startTime ? ev.startTime + ' ' : ''}${ev.title}`;
+        const timePrefix = (state.roomId === 'general' && ev.startTime) ? `${ev.startTime} ` : '';
+        pill.textContent = `${isDone ? '✓ ' : ''}${timePrefix}${ev.title}`;
         pill.addEventListener('click', (e) => {
           e.stopPropagation();
           openEditEventModal(ev.id);
@@ -1290,7 +1293,7 @@
             <button type="button" class="status-toggle ${ev.status === 'completado' ? 'done' : ev.status === 'en_progreso' ? 'in-progress' : ''}" title="Marcar como hecha o pendiente">
               ${ev.status === 'completado' ? '✓' : ev.status === 'en_progreso' ? '•' : ''}
             </button>
-            ${ev.startTime ? `<span class="badge">${escapeHtml(ev.startTime)}</span>` : ''}
+            ${(state.roomId === 'general' && ev.startTime) ? `<span class="badge">${escapeHtml(ev.startTime)}</span>` : ''}
             <div>
               <strong style="${ev.status === 'completado' ? 'text-decoration:line-through;opacity:0.65' : ''}">${escapeHtml(ev.title)}</strong>
               <div class="activity-subtitle">${escapeHtml(CATEGORY_LABELS[ev.category] || ev.category)} · ${escapeHtml(STATUS_LABELS[ev.status] || ev.status)}</div>
