@@ -162,6 +162,7 @@
     cancelImportBtn: document.getElementById('cancelImportBtn'),
     importRoomLabel: document.getElementById('importRoomLabel'),
     excelFileInput: document.getElementById('excelFileInput'),
+    importDefaultYear: document.getElementById('importDefaultYear'),
     importPreviewBox: document.getElementById('importPreviewBox'),
     importSummary: document.getElementById('importSummary'),
     importPreviewBody: document.getElementById('importPreviewBody'),
@@ -1725,7 +1726,12 @@
       .trim();
   }
 
-  function parseExcelDate(val) {
+  const SPANISH_MONTHS = {
+    enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6,
+    julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12
+  };
+
+  function parseExcelDate(val, defaultYear = 2026) {
     if (val === null || val === undefined || val === '') return null;
     if (typeof val === 'number' && window.XLSX && window.XLSX.SSF) {
       const d = window.XLSX.SSF.parse_date_code(val);
@@ -1744,6 +1750,18 @@
       const mon = dmy[2].padStart(2, '0');
       const yr = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
       return `${yr}-${mon}-${day}`;
+    }
+
+    // Fechas en texto español: ej. "Martes 1 de diciembre", "Jueves 3 de diciembre de 2026"
+    const norm = normHeader(s).replace(/\s+/g, ' ');
+    const esMatch = norm.match(/(\d{1,2})\s*(?:de\s+)?([a-z]+)(?:\s*(?:de|del)?\s*(\d{4}))?/);
+    if (esMatch) {
+      const dayNum = parseInt(esMatch[1], 10);
+      const monthNum = SPANISH_MONTHS[esMatch[2]];
+      const yearNum = esMatch[3] ? parseInt(esMatch[3], 10) : defaultYear;
+      if (monthNum && dayNum >= 1 && dayNum <= 31) {
+        return `${yearNum}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+      }
     }
     return null;
   }
@@ -1777,9 +1795,10 @@
   els.closeImportModal.addEventListener('click', () => els.importModal.classList.remove('open'));
   els.cancelImportBtn.addEventListener('click', () => els.importModal.classList.remove('open'));
 
-  els.excelFileInput.addEventListener('change', async (e) => {
-    const file = e.target.files && e.target.files[0];
+  async function processExcelFile() {
+    const file = els.excelFileInput.files && els.excelFileInput.files[0];
     if (!file) return;
+    const defaultYear = parseInt(els.importDefaultYear.value || '2026', 10);
     try {
       await loadXlsxSdk();
       const buf = await file.arrayBuffer();
@@ -1789,6 +1808,7 @@
 
       parsedImportRows = [];
       let skippedHolidays = 0;
+      let lastDateStr = null;
 
       for (const row of rawRows) {
         const mapped = {};
@@ -1797,7 +1817,15 @@
         }
         const dateVal = mapped.fecha ?? mapped.date ?? mapped.dia ?? mapped.vencimiento ?? Object.values(row)[0];
         const titleVal = mapped.actividad ?? mapped.titulo ?? mapped.tarea ?? mapped.nombre ?? mapped.evento ?? mapped.descripcion ?? Object.values(row)[1];
-        const dateStr = parseExcelDate(dateVal);
+
+        let dateStr = parseExcelDate(dateVal, defaultYear);
+        if (dateStr) {
+          lastDateStr = dateStr;
+        } else if ((dateVal === '' || dateVal === null || dateVal === undefined) && lastDateStr) {
+          // Celdas combinadas en Excel heredan la fecha anterior
+          dateStr = lastDateStr;
+        }
+
         const titleStr = String(titleVal || '').trim();
         if (!dateStr || !titleStr) continue;
         if (getHolidayName(dateStr)) {
@@ -1839,7 +1867,10 @@
     } catch (err) {
       showToast('Error leyendo el archivo: ' + err.message);
     }
-  });
+  }
+
+  els.excelFileInput.addEventListener('change', processExcelFile);
+  els.importDefaultYear.addEventListener('change', processExcelFile);
 
   els.confirmImportBtn.addEventListener('click', async () => {
     if (!parsedImportRows.length) return;

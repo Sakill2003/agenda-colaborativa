@@ -388,7 +388,15 @@
         <div class="form-group">
           <label for="excelFileInput">Selecciona tu archivo (.xlsx, .xls o .csv)</label>
           <input id="excelFileInput" type="file" accept=".xlsx,.xls,.csv" />
-          <small class="form-hint">Columnas recomendadas: <strong>Fecha</strong> y <strong>Actividad</strong> (opcionales: Estado, Hora, Categoría, Responsable).</small>
+          <small class="form-hint">Entiende fechas normales y en texto (ej. <em>"Martes 1 de diciembre"</em>) incluso en celdas combinadas.</small>
+        </div>
+        <div class="form-group">
+          <label for="importDefaultYear">Año (si el Excel no incluye el año)</label>
+          <select id="importDefaultYear">
+            <option value="2026" selected>2026</option>
+            <option value="2027">2027</option>
+            <option value="2028">2028</option>
+          </select>
         </div>
         <div id="importPreviewBox" style="display:none">
           <p id="importSummary" class="modal-meta" style="margin-bottom:8px;font-weight:700;color:var(--dark)"></p>
