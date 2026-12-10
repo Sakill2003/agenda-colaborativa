@@ -914,6 +914,7 @@
 
   // --- Rendering ---
   function renderAll() {
+    els.importExcelBtn.style.display = state.roomId === 'general' ? 'none' : 'inline-flex';
     renderProfileUI();
     renderPresence();
     renderAgenda();
@@ -962,6 +963,11 @@
   }
 
   function renderProgressBar() {
+    if (state.roomId === 'general') {
+      els.roomProgressBar.style.display = 'none';
+      els.roomProgressBar.innerHTML = '';
+      return;
+    }
     const validEvents = state.events.filter((ev) => !getHolidayName(ev.date));
     if (validEvents.length === 0) {
       els.roomProgressBar.style.display = 'none';
@@ -2012,6 +2018,7 @@
 
   // --- Init ---
   async function bootstrap() {
+    els.importExcelBtn.style.display = state.roomId === 'general' ? 'none' : 'inline-flex';
     initTheme();
     renderProfileUI();
     try {
